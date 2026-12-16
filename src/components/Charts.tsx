@@ -385,31 +385,48 @@ export function TimeDistribution({ records }: { records: UsageRecord[] }) {
 
 /** 年度热力日历：按日期聚合 Token，GitHub 风格格子 */
 export function AnnualHeatmap({ records }: { records: UsageRecord[] }) {
-  const { weeks, max } = useMemo(() => {
+  const { weeks, max, months, activeDays, totalTok, peakDay, spanWeeks } = useMemo(() => {
     const map = new Map<string, number>()
+    let totalTok = 0
     for (const r of records) {
       if (!r.ts) continue
       const d = new Date(r.ts)
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      map.set(key, (map.get(key) || 0) + r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning)
+      const tok = r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning
+      map.set(key, (map.get(key) || 0) + tok)
+      totalTok += tok
     }
     const max = Math.max(1, ...map.values())
-    // 最近 26 周（约半年），按周列、周一到周日行
-    const end = new Date(); end.setHours(0, 0, 0, 0)
-    const start = new Date(end); start.setDate(start.getDate() - 26 * 7)
-    start.setDate(start.getDate() - start.getDay()) // 对齐到周日
-    const weeks: Array<Array<{ key: string; v: number; date: Date }>> = []
+    const activeDays = [...map.values()].filter(v => v > 0).length
+    let peakDay = ''
+    for (const [k, v] of map) if (v === max) peakDay = k
+
+    const today = new Date(); today.setHours(0, 0, 0, 0)
+    // 时间范围自适应：数据早于今天则用数据起点，否则退回今天；周数控制在 8–26 之间
+    const dataDates = [...map.entries()].filter(([, v]) => v > 0).map(([k]) => new Date(k + 'T00:00:00'))
+    const earliest = dataDates.length ? new Date(Math.min(...dataDates.map(d => d.getTime()))) : today
+    const end = today < earliest ? earliest : today
+    let spanWeeks = Math.max(8, Math.min(26, Math.ceil((end.getTime() - earliest.getTime()) / (7 * 86400000)) + 2))
+    const start = new Date(end); start.setDate(start.getDate() - spanWeeks * 7)
+    start.setDate(start.getDate() - start.getDay()) // 对齐到周日（列起点）
+    const weeks: Array<Array<{ key: string; v: number; month: number; inMonth: boolean }>> = []
+    const months: Array<{ label: string; col: number }> = []
+    let lastMonth = -1
     const cur = new Date(start)
+    let col = 0
     while (cur <= end) {
-      const week: Array<{ key: string; v: number; date: Date }> = []
+      const week: Array<{ key: string; v: number; month: number; inMonth: boolean }> = []
       for (let d = 0; d < 7; d++) {
         const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`
-        week.push({ key, v: map.get(key) || 0, date: new Date(cur) })
+        week.push({ key, v: map.get(key) || 0, month: cur.getMonth() + 1, inMonth: cur.getDate() <= 7 })
         cur.setDate(cur.getDate() + 1)
       }
-      weeks.push(week)
+      // 月份标签：该周周四所在月，月初换标签
+      const mid = new Date(start); mid.setDate(start.getDate() + col * 7 + 3)
+      if (mid.getMonth() + 1 !== lastMonth) { months.push({ label: `${mid.getMonth() + 1}月`, col }); lastMonth = mid.getMonth() + 1 }
+      weeks.push(week); col++
     }
-    return { weeks, max }
+    return { weeks, max, months, activeDays, totalTok, peakDay, spanWeeks }
   }, [records])
   const shade = (v: number) => {
     if (!v) return '#f1f5f9'
@@ -419,22 +436,48 @@ export function AnnualHeatmap({ records }: { records: UsageRecord[] }) {
     const c = stops[a].map((x, i) => Math.round(x + (stops[b][i] - x) * f))
     return `rgb(${c[0]},${c[1]},${c[2]})`
   }
+  const CELL = 16, GAP = 4
   return (
     <div>
-      <div className="flex gap-[3px] overflow-x-auto pb-1">
-        {weeks.map((week, wi) => (
-          <div key={wi} className="flex flex-col gap-[3px]">
-            {week.map((cell, di) => (
-              <div key={di} className="w-[11px] h-[11px] rounded-[2px]" style={{ background: shade(cell.v) }}
-                title={`${cell.key} · ${cell.v ? fmtCompact(cell.v) + ' tok' : '无数据'}`} />
-            ))}
-          </div>
-        ))}
+      {/* 统计摘要 */}
+      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 mb-3 text-[11px]">
+        <span className="text-slate-500">活跃 <b className="text-slate-800 kpi-num">{activeDays}</b> 天</span>
+        <span className="text-slate-500">累计 <b className="text-slate-800 kpi-num">{fmtCompact(totalTok)}</b> tok</span>
+        <span className="text-slate-500">峰值 <b className="text-slate-800 kpi-num">{fmtCompact(max)}</b> tok <span className="faint">({peakDay || '—'})</span></span>
       </div>
-      <div className="flex items-center justify-end gap-1 mt-2 text-[10px] faint">
+      {/* 热力网格 + 坐标，整体居中 */}
+      <div className="flex items-start justify-center gap-2">
+        <div className="flex flex-col gap-[4px] pt-[18px] text-[9px] text-slate-400 shrink-0" style={{ width: 18 }}>
+          {['日', '', '二', '', '四', '', '六'].map((w, i) => <div key={i} style={{ height: CELL, lineHeight: `${CELL}px` }} className="text-right">{w}</div>)}
+        </div>
+        <div className="overflow-x-auto">
+          <div className="relative" style={{ width: weeks.length * (CELL + GAP) }}>
+            {/* 月份标签 */}
+            <div className="relative h-[16px]">
+              {months.map((m, i) => (
+                <span key={i} className="absolute text-[10px] text-slate-500" style={{ left: m.col * (CELL + GAP) }}>{m.label}</span>
+              ))}
+            </div>
+            <div className="flex gap-[4px]">
+              {weeks.map((week, wi) => (
+                <div key={wi} className="flex flex-col gap-[4px]">
+                  {week.map((cell, di) => (
+                    <div key={di} className="rounded-[3px] ring-1 ring-black/[0.03]"
+                      style={{ width: CELL, height: CELL, background: shade(cell.v) }}
+                      title={`${cell.key} · ${cell.v ? fmtCompact(cell.v) + ' tok' : '无数据'}`} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      {/* 图例居中 */}
+      <div className="flex items-center justify-center gap-1.5 mt-3 text-[10px] faint">
         <span>少</span>
-        {[0, 0.25, 0.5, 0.75, 1].map((t, i) => <span key={i} className="w-[11px] h-[11px] rounded-[2px]" style={{ background: shade(t * t * max) }} />)}
+        {[0, 0.25, 0.5, 0.75, 1].map((t, i) => <span key={i} className="w-[12px] h-[12px] rounded-[3px] ring-1 ring-black/[0.03]" style={{ background: shade(t * t * max) }} />)}
         <span>多</span>
+        <span className="ml-3 text-slate-400">近 {spanWeeks} 周 · 每日 Token</span>
       </div>
     </div>
   )
