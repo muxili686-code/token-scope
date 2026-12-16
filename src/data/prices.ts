@@ -19,6 +19,7 @@ import type { Price } from '../types'
  */
 export const DEFAULT_PRICES: Record<string, Price> = {
   // ---------- OpenAI (USD / 1M) ----------
+  'gpt-6.3-astra':    { input: 8,  output: 40, cacheRead: 0.4,  currency: 'USD', source: 'OpenAI 官方 2026-12-11 发布（输入$8/输出$40/缓存$0.4）', updated: '2026-12-16', released: '2026-12-11', },
   'gpt-6.2-astra':    { input: 8,  output: 40, cacheRead: 0.4,  currency: 'USD', source: 'OpenAI 官方发布 2026-11-18（输入$8/输出$40/缓存$0.4）', updated: '2026-11-18', released: '2026-11-18', },
   'gpt-6.2-sol':      { input: 2,  output: 10, cacheRead: 0.1,  currency: 'USD', source: 'OpenAI 官方发布 2026-11-18（输入$2/输出$10/缓存$0.1）', updated: '2026-11-18', released: '2026-11-18', },
   'gpt-6-astra':      { input: 10, output: 50,  cacheRead: 1,    currency: 'USD', source: 'Artificial Analysis 榜单价($10/$50/命中1)', updated: '2026-11-17', released: '2026-09-03', },
@@ -71,6 +72,7 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'deepseek':       { input: 2, output: 8,  cacheRead: 0.5, currency: 'CNY', source: 'DeepSeek 官方', updated: '2026-11-16', released: '2025-01', },
 
   // ---------- 智谱 GLM (CNY / 1M) ----------
+  'glm-5.4':      { input: 1.4, output: 4.4, cacheRead: 0.26, currency: 'USD', source: '智谱官方 2026-12-02 发布（与 GLM-5.3 同价 $1.4/$4.4/命中0.26）', updated: '2026-12-16', released: '2026-12-02', },
   'glm-5.3':      { input: 8,   output: 28,  cacheRead: 2,    currency: 'CNY', source: 'Artificial Analysis 榜单价(¥8/¥28/命中2)', updated: '2026-11-17', released: '2026-08-14', },
   'glm-5.3-flash':{ input: 0.8, output: 2.8, cacheRead: 0.23, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥0.8/¥2.8/命中0.23)', updated: '2026-11-17', released: '2026-08-28', },
   'glm-5.2':      { input: 8,   output: 28,  cacheRead: 2,    currency: 'CNY', source: '按 GLM-5.3 档(¥8/¥28/命中2)', updated: '2026-11-17', released: '2026-06-13', },
@@ -105,6 +107,7 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   //       官网未公开或本次未查到的，标 estimated: true，请按实际账单校正。
 
   // ---------- Google Gemini (USD / 1M，aistudio.google.com 官方定价页) ----------
+  'gemini-4-neon':        { input: 3,    output: 15,   cacheRead: 0.15,  currency: 'USD', source: 'Google 官方 2026-11-18 发布（输入$3/输出$15/缓存$0.15）', updated: '2026-12-16', released: '2026-11-18', },
   'gemini-4-carbon':      { input: 4,    output: 20,   cacheRead: 0.2,   currency: 'USD', source: 'Artificial Analysis 榜单价($4/$20/命中0.2)', updated: '2026-11-17', released: '2026-11-10', },
   'gemini-4-argon':       { input: 4,    output: 20,   cacheRead: 0.2,   currency: 'USD', source: 'Artificial Analysis 榜单价($4/$20/命中0.2)', updated: '2026-11-17', released: '2026-10-13', },
   'gemini-4-hydrogen':    { input: 1.5,  output: 7.5,  cacheRead: 0.075, currency: 'USD', source: 'Google 官方 Gemini 4 Hydrogen', updated: '2026-11-17', released: '2026-11-12', },
@@ -150,6 +153,7 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'grok-4-fast':{ input: 0.2, output: 0.5, cacheRead: 0.05, currency: 'USD', source: '按 Grok 4 Fast 历史价估算，请校正', updated: '2026-11-17', estimated: true, released: '2026-03', },
 
   // ---------- MiniMax M2.x / M3.x（USD，官网本次未查到逐模型价，估算待校正）----------
+  'minimax-m4':        { input: 0.8, output: 3.1, cacheRead: 0.05, currency: 'USD', source: 'MiniMax 官方 2026-12-03 发布（输入$0.8/输出$3.1/缓存$0.05）', updated: '2026-12-16', released: '2026-12-03', },
   'minimax-m2.5':      { input: 1, output: 2, cacheRead: 0.02, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥1/¥2/命中0.02)', updated: '2026-11-17', released: '2026-03', },
   'minimax-m2.5-pro':  { input: 0.6, output: 2.4, cacheRead: 0.06, currency: 'USD', source: '按 M2 Pro 档估算，请校正', updated: '2026-11-17', estimated: true, released: '2026-03', },
   'minimax-m2.7':      { input: 2.1, output: 8.4, cacheRead: 0.42, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥2.1/¥8.4/命中0.42)', updated: '2026-11-17', released: '2026-05', },
@@ -176,6 +180,7 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'gemini-3.7-flash': { input: 1.5, output: 7.5, cacheRead: 0.15, currency: 'USD', source: 'Artificial Analysis 榜单价($1.5/$7.5/命中0.15)', updated: '2026-11-17', released: '2026-08-13', },
   'gemini-3.5-flash': { input: 1.5, output: 9, cacheRead: 0.15, currency: 'USD', source: 'Artificial Analysis 榜单价($1.5/$9/命中0.15)', updated: '2026-11-17', released: '2026-05-19', },
   'gemini-3.1-flash-lite-preview': { input: 0.25, output: 1.5, cacheRead: 0.025, currency: 'USD', source: 'Artificial Analysis 榜单价($0.25/$1.5/命中0.025)', updated: '2026-11-17', released: '2026-03-03', },
+  'muse-ember-1.1': { input: 0.07, output: 0.35, cacheRead: 0.002, currency: 'USD', source: 'Meta 官方 2026-12-08 发布（输入$0.07/输出$0.35/缓存$0.002，较 1.0 降30%）', updated: '2026-12-16', released: '2026-12-08', },
   'muse-ember': { input: 0.1, output: 0.5, cacheRead: 0.004, currency: 'USD', source: 'Artificial Analysis 榜单价($0.1/$0.5/命中0.004)', updated: '2026-11-17', released: '2026-11', },
   'muse-spark-1.3': { input: 1.25, output: 4.25, cacheRead: 0.15, currency: 'USD', source: 'Artificial Analysis 榜单价($1.25/$4.25/命中0.15)', updated: '2026-11-17', released: '2026-09', },
   'muse-spark-1.2': { input: 1.25, output: 4.25, cacheRead: 0.15, currency: 'USD', source: 'Artificial Analysis 榜单价($1.25/$4.25/命中0.15)', updated: '2026-11-17', released: '2026-08', },
