@@ -234,7 +234,7 @@ export default function Dashboard({ records, aggs, batches, selectedIds, onSelec
       <div className="card card-pad">
         <div className="flex items-center justify-between mb-2">
           <h3 className="font-bold text-sm">活跃热力图</h3>
-          <span className="tag">近 26 周 · 每日 Token</span>
+          <span className="tag">每日 Token 活跃度</span>
         </div>
         <AnnualHeatmap records={filtered} />
       </div>
