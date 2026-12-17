@@ -45,6 +45,8 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   const [savedHandles, setSavedHandles] = useState<AgentHandle[]>([])
   const [grabbing, setGrabbing] = useState<string | null>(null)
   const [grabResult, setGrabResult] = useState<{ name: string; files: number; records: number; hint?: string } | null>(null)
+  // 扫描到的文件列表，等用户勾选确认后再导入
+  const [pending, setPending] = useState<{ agent: string; items: Array<{ file: File; path: string }>; selected: Set<number> } | null>(null)
   const dirRef = useRef<HTMLInputElement>(null)
 
   // 载入已授权的 Agent 目录
@@ -68,10 +70,11 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
     await grabFromHandle(handle, agent.name)
   }
 
-  /** 一键重扫某个已授权 Agent 的目录 */
+  /** 一键重扫某个已授权 Agent 的目录：先列出文件让用户确认 */
   async function grabFromHandle(handle: FileSystemDirectoryHandle, name: string) {
     setGrabbing(name)
     setGrabResult(null)
+    setPending(null)
     try {
       let ok = await hasPermission(handle)
       if (!ok) ok = await requestPermission(handle)
@@ -79,25 +82,45 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
         setGrabResult({ name, files: 0, records: 0, hint: '目录授权已失效，请删除后重新绑定' })
         return
       }
-      const found = await scanDirectory(handle)
+      // 按修改时间倒序，最新的在前
+      const found = (await scanDirectory(handle)).sort((a, b) => b.file.lastModified - a.file.lastModified)
       if (!found.length) {
         setGrabResult({ name, files: 0, records: 0, hint: '这个文件夹里没有找到用量日志。请确认选的是该工具专门存放 .jsonl 会话日志的目录（不是文档或安装目录）。' })
         return
       }
-      // quiet 模式解析：不自动跳看板，先显示结果
-      const n = await handleFiles(found.map(f => f.file), { quiet: true })
-      if (n > 0) {
-        setGrabResult({ name, files: found.length, records: n })
-        onToast(`已识别 ${fmtInt(n)} 条用量，正在打开看板…`)
-        setTimeout(onGoDashboard, 700)
-      } else {
-        setGrabResult({ name, files: found.length, records: 0, hint: `找到 ${found.length} 个日志文件，但没有解析出用量。可能这些是工具结果文件而非会话日志，请改选更上层的会话日志目录。` })
-      }
+      // 默认全选，弹出确认列表（不自动导入）
+      setPending({ agent: name, items: found, selected: new Set(found.map((_, i) => i)) })
+      onToast(`找到 ${found.length} 个日志文件，请勾选后确认导入`)
     } catch (e: any) {
       setGrabResult({ name, files: 0, records: 0, hint: '读取目录时出错：' + (e?.message || '未知错误') })
     } finally {
       setGrabbing(null)
     }
+  }
+
+  /** 用户勾选确认后，才真正解析导入选中的文件 */
+  async function confirmImport() {
+    if (!pending) return
+    const chosen = pending.items.filter((_, i) => pending.selected.has(i))
+    if (!chosen.length) { onToast('请至少勾选一个文件'); return }
+    setPending(null)
+    const n = await handleFiles(chosen.map(f => f.file), { quiet: true })
+    if (n > 0) {
+      setGrabResult({ name: pending.agent, files: chosen.length, records: n })
+      onToast(`已识别 ${fmtInt(n)} 条用量，正在打开看板…`)
+      setTimeout(onGoDashboard, 700)
+    } else {
+      setGrabResult({ name: pending.agent, files: chosen.length, records: 0, hint: '选中的文件没有解析出用量，请确认是含 token/usage 字段的会话日志。' })
+    }
+  }
+
+  function togglePending(i: number) {
+    setPending(prev => {
+      if (!prev) return prev
+      const s = new Set(prev.selected)
+      if (s.has(i)) s.delete(i); else s.add(i)
+      return { ...prev, selected: s }
+    })
   }
 
   async function unbindAgent(id: string) {
@@ -320,6 +343,40 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
                 </div>
                 <div className="text-[11px]">扫描日志文件 {grabResult.files} 个 · 识别用量 {fmtInt(grabResult.records)} 条</div>
                 {grabResult.hint && <div className="text-[11px] mt-1 leading-relaxed">{grabResult.hint}</div>}
+              </div>
+            )}
+            {/* 扫描到的文件确认列表：勾选后才导入 */}
+            {pending && (
+              <div className="mb-3 p-3 rounded-xl border" style={{ borderColor: 'var(--border)', background: '#fff' }}>
+                <div className="flex items-center gap-2 mb-2">
+                  <FolderOpen size={15} className="text-indigo-600" />
+                  <span className="font-bold text-sm">{pending.agent} · 找到 {pending.items.length} 个日志文件</span>
+                  <button className="btn btn-ghost btn-sm ml-auto !px-2" onClick={() => setPending(null)}><X size={13} /></button>
+                </div>
+                <p className="text-[11px] muted mb-2">勾选要导入的文件（默认全选），确认后才会解析。取消勾选可排除不需要的日志。</p>
+                <div className="flex items-center gap-2 mb-2">
+                  <button className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                    onClick={() => setPending(prev => prev ? { ...prev, selected: new Set(prev.items.map((_, i) => i)) } : prev)}>全选</button>
+                  <span className="text-slate-300">·</span>
+                  <button className="text-[11px] font-semibold text-slate-500 hover:underline"
+                    onClick={() => setPending(prev => prev ? { ...prev, selected: new Set() } : prev)}>全不选</button>
+                  <span className="text-[11px] faint ml-auto">已选 {pending.selected.size} / {pending.items.length}</span>
+                </div>
+                <div className="max-h-56 overflow-y-auto border rounded-lg">
+                  {pending.items.map((it, i) => (
+                    <label key={i} className="flex items-center gap-2 px-2.5 py-1.5 border-b border-slate-100 last:border-0 hover:bg-slate-50 cursor-pointer">
+                      <input type="checkbox" className="accent-indigo-600" checked={pending.selected.has(i)} onChange={() => togglePending(i)} />
+                      <span className="flex-1 min-w-0 truncate mono text-[11px]" title={it.path}>{it.path}</span>
+                      <span className="text-[10px] faint shrink-0">{(it.file.size / 1024 / 1024).toFixed(1)} MB</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 mt-2">
+                  <button className="btn btn-primary btn-sm" disabled={parsing || pending.selected.size === 0} onClick={confirmImport}>
+                    <CheckCircle2 size={14} /> 确认导入 {pending.selected.size} 个文件
+                  </button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setPending(null)}>取消</button>
+                </div>
               </div>
             )}
             {/* 工具列表：首次绑定 */}
