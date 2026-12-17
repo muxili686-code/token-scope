@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, useEffect } from 'react'
 import {
   UploadCloud, FolderOpen, Loader2, CheckCircle2, X, Trash2,
   Coins, Zap, Activity, MessageSquare, Repeat, Percent, ArrowRight,
-  Info, AlertTriangle, ShieldCheck, ChevronRight, FlaskConical,
+  Info, AlertTriangle, ShieldCheck, ChevronRight, FlaskConical, Sparkles, RefreshCw, Database,
 } from 'lucide-react'
 import type { UsageRecord, Price } from '../types'
 import { parseBillFile } from '../lib/parsers'
@@ -10,10 +10,12 @@ import { matchPrice, calcCost, toCNY, aggregate } from '../lib/pricing'
 import { fmtInt, fmtCompact, fmtMoney } from '../lib/format'
 import { makeDemoRecords } from '../data/demo'
 import { isZstd, isSQLite, parseZstdLog, parseSQLiteDB } from '../lib/binary'
-import AgentLocations from './AgentLocations'
+import AgentLocations, { CODING_AGENTS } from './AgentLocations'
 import BillingGuide from './BillingGuide'
 import BatchHistory from './BatchHistory'
-import type { ImportBatch } from '../lib/storage'
+import type { ImportBatch, AgentHandle } from '../lib/storage'
+import { saveAgentHandle, loadAgentHandles, deleteAgentHandle } from '../lib/storage'
+import { supported as dirApiSupported, pickDirectory, hasPermission, requestPermission, scanDirectory } from '../lib/dirScan'
 
 interface Props {
   prices: Record<string, Price>
@@ -39,7 +41,53 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   const [pasteText, setPasteText] = useState('')
   const [showPaste, setShowPaste] = useState(false)
   const [showBilling, setShowBilling] = useState(false)
+  const [showAutoGrab, setShowAutoGrab] = useState(false)
+  const [savedHandles, setSavedHandles] = useState<AgentHandle[]>([])
+  const [grabbing, setGrabbing] = useState<string | null>(null)
   const dirRef = useRef<HTMLInputElement>(null)
+
+  // 载入已授权的 Agent 目录
+  useEffect(() => { loadAgentHandles().then(setSavedHandles) }, [])
+
+  /** 首次：选一个 Agent → 弹系统目录选择器 → 记住句柄 */
+  async function bindAgent(agent: { name: string; path: string }) {
+    if (!dirApiSupported()) {
+      onToast('当前浏览器不支持记住目录，请用「选择日志目录」按钮')
+      dirRef.current?.click()
+      return
+    }
+    onToast(`请在弹窗中打开：${agent.path.replace(/（.*$/, '')} ，选好后点“选择文件夹”`)
+    const handle = await pickDirectory()
+    if (!handle) return
+    const id = agent.name
+    const rec: AgentHandle = { id, name: agent.name, handle, savedAt: Date.now() }
+    await saveAgentHandle(rec)
+    setSavedHandles(prev => [...prev.filter(h => h.id !== id), rec])
+    onToast(`已记住 ${agent.name} 的目录，现在正在扫描…`)
+    await grabFromHandle(handle, agent.name)
+  }
+
+  /** 一键重扫某个已授权 Agent 的目录 */
+  async function grabFromHandle(handle: FileSystemDirectoryHandle, name: string) {
+    setGrabbing(name)
+    try {
+      let ok = await hasPermission(handle)
+      if (!ok) ok = await requestPermission(handle)
+      if (!ok) { onToast('目录授权已失效，请重新绑定'); return }
+      const found = await scanDirectory(handle)
+      if (!found.length) { onToast('该目录下未找到日志文件'); return }
+      // 复用现有解析流程（handleFiles 接收 File[]）
+      await handleFiles(found.map(f => f.file))
+    } finally {
+      setGrabbing(null)
+    }
+  }
+
+  async function unbindAgent(id: string) {
+    await deleteAgentHandle(id)
+    setSavedHandles(prev => prev.filter(h => h.id !== id))
+    onToast('已取消该目录的记忆')
+  }
 
   function loadDemo() {
     const recs = makeDemoRecords()
@@ -180,6 +228,10 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
           <div className="font-semibold text-sm mb-1">{parsing ? '正在解析…' : '拖拽日志文件 / 整个日志目录到这里'}</div>
           <div className="text-[11px] faint mb-3">可一次拖入多个 · 自动识别模型与用量 · 完成后自动打开看板</div>
           <div className="flex items-center justify-center gap-2 flex-wrap">
+            <button className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' }} disabled={parsing}
+              onClick={() => setShowAutoGrab(v => !v)}>
+              <Sparkles size={14} /> 一键抓取
+            </button>
             <button className="btn btn-primary btn-sm" disabled={parsing} onClick={() => dirRef.current?.click()}>
               <FolderOpen size={14} /> 选择日志目录
             </button>
@@ -194,6 +246,53 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
             </button>
           </div>
         </div>
+
+        {showAutoGrab && (
+          <div className="mt-3 p-3 rounded-xl border" style={{ borderColor: 'var(--border)', background: 'var(--panel-2)' }}>
+            <div className="flex items-center gap-2 mb-1">
+              <Sparkles size={15} className="text-indigo-600" />
+              <span className="font-bold text-sm">一键抓取本机用量</span>
+              <button className="btn btn-ghost btn-sm ml-auto !px-2" onClick={() => setShowAutoGrab(false)}><X size={13} /></button>
+            </div>
+            <p className="text-[11px] muted mb-3">
+              选择你用的工具 → 在弹窗里打开它的日志文件夹 → 以后点一下就自动重新抓取，不用再找文件。所有操作在本机完成，不上传。
+            </p>
+            {!dirApiSupported() && (
+              <p className="text-[11px] text-amber-600 mb-2">当前浏览器不支持“记住文件夹”，点下方工具后会打开选文件窗口，每次需手动选一次目录。</p>
+            )}
+            {/* 已绑定的：一点即抓 */}
+            {savedHandles.length > 0 && (
+              <div className="mb-3">
+                <div className="text-[10px] faint mb-1.5">已记住的目录 · 点一下重新抓取</div>
+                <div className="flex flex-wrap gap-2">
+                  {savedHandles.map(h => (
+                    <span key={h.id} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border text-xs">
+                      <button className="flex items-center gap-1.5 font-semibold text-indigo-700 disabled:opacity-50"
+                        disabled={!!grabbing || parsing} onClick={() => grabFromHandle(h.handle, h.name)}>
+                        {grabbing === h.name ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                        {h.name}
+                      </button>
+                      <button className="text-slate-400 hover:text-red-500" title="取消记住" onClick={() => unbindAgent(h.id)}><X size={12} /></button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* 工具列表：首次绑定 */}
+            <div className="text-[10px] faint mb-1.5">{savedHandles.length ? '添加其他工具' : '选择你使用的工具（首次需选一次文件夹）'}</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {CODING_AGENTS.filter(a => a.support === 'direct').map(a => (
+                <button key={a.name} className="flex items-center gap-2 text-left px-2.5 py-2 rounded-lg bg-white border hover:border-indigo-300 hover:bg-indigo-50 transition text-xs"
+                  disabled={!!grabbing || parsing} onClick={() => bindAgent(a)}>
+                  <Database size={13} className="text-emerald-600 shrink-0" />
+                  <span className="flex-1 truncate font-medium">{a.name}</span>
+                  <span className="text-[9px] faint truncate max-w-[110px]" title={a.path}>{a.path.split('/').slice(-2, -1)[0]}</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] faint mt-2 flex items-center gap-1"><Info size={11} /> 需先在本地安装并使用过该工具、产生过用量日志；云端 App（ChatGPT/豆包等）请走「API 导入」或导出账单。</p>
+          </div>
+        )}
 
         {showBilling && <BillingGuide onToast={onToast} />}
 
