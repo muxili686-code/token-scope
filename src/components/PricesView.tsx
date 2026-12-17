@@ -17,6 +17,7 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
   const [draft, setDraft] = useState<{ input: string; output: string; cacheRead: string }>({ input: '', output: '', cacheRead: '' })
   const [rateDraft, setRateDraft] = useState(String(rate))
   const [q, setQ] = useState('')
+  const [sortMode, setSortMode] = useState<'latest' | 'name'>('latest')
 
   // 显示层：一律换算成人民币，底层仍保留原币种（计费引擎按原币种+汇率计算，保证准确）
   const toCNY = (v: number, cur: Price['currency']) => cur === 'USD' ? v * rate : v
@@ -24,7 +25,17 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
 
   const rows = useMemo(() => Object.entries(prices)
     .filter(([k]) => k.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => a[0].localeCompare(b[0])), [prices, q])
+    .sort((a, b) => {
+      if (sortMode === 'name') return a[0].localeCompare(b[0])
+      // 默认：按发布日期降序，最新模型在前；无日期的排末尾；同日按名称
+      const ra = a[1].released || '', rb = b[1].released || ''
+      if (ra !== rb) {
+        if (!ra) return 1
+        if (!rb) return -1
+        return rb.localeCompare(ra)
+      }
+      return a[0].localeCompare(b[0])
+    }), [prices, q, sortMode])
 
   function startEdit(k: string) {
     const p = prices[k]
@@ -97,9 +108,17 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
 
       {/* 价格表 */}
       <div className="card card-pad overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 className="font-bold text-sm">单价表（每百万 token，人民币）</h3>
-          <span className="tag">{rows.length} 个模型</span>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+              <button className={'px-2.5 py-1 text-[11px] font-semibold ' + (sortMode === 'latest' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600')}
+                onClick={() => setSortMode('latest')}>最新在前</button>
+              <button className={'px-2.5 py-1 text-[11px] font-semibold ' + (sortMode === 'name' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600')}
+                onClick={() => setSortMode('name')}>按名称</button>
+            </div>
+            <span className="tag">{rows.length} 个模型</span>
+          </div>
         </div>
         <table className="dt">
           <thead>
