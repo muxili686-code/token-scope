@@ -87,18 +87,19 @@ export const DEFAULT_PRICES: Record<string, Price> = {
 
   // ---------- 用量截图中识别到的 2026 新模型（官方价，人民币/百万token）----------
   // DeepSeek V4 系列：官方 api-docs 价 $0.14/$0.28（flash）、$0.435/$0.87（pro）；国内 8/17 起峰谷，取均值口径
-  'deepseek-v4.1-flash': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash）', updated: '2026-12-17', released: '2026-09-10' },
+  'deepseek-v4.1-flash': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: '腾讯云 TokenHub 官方价（空闲时段；高峰时段输入2/输出8/命中0.04）', updated: '2026-12-17', released: '2026-09-10' },
+  'deepseek-v4.1-flash-economy': { input: 0.8, output: 3.2, cacheRead: 0.016, currency: 'CNY', source: '腾讯云 TokenHub 官方价 经济版（空闲时段；高峰时段输入1.6/输出6.4/命中0.032）', updated: '2026-12-17', released: '2026-11' },
   'deepseek-v4-flash':   { input: 1.5, output: 4.5, cacheRead: 0.05, currency: 'CNY', source: 'DeepSeek V4 Flash 官方国内价(8/17峰谷,取闲时)', updated: '2026-11-16', released: '2026-07-31', },
   'deepseek-v4-pro':     { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: 'DeepSeek V4 Pro 官方国内价(8/17峰谷,取闲时)', updated: '2026-11-16', released: '2026-08-13', },
   // 腾讯混元：hy3 官方 1/4/0.25；hy4 刊例 6/18/0.3；hy4-flash 11/16 新发布 0.5/2/0.02；hy4-free 为 WorkBuddy 免费档 → 按 0 成本
   'hy3':       { input: 1, output: 4, cacheRead: 0.25, currency: 'CNY', source: '腾讯混元官方 hunyuan.tencent.com/research/hy3', updated: '2026-11-16', released: '2026-06', },
   'hy4': { input: 6, output: 18, cacheRead: 0.3, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Hy4）', updated: '2026-12-17', released: '2026-11-03' },
-  'hy4-flash': { input: 0.5, output: 2, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（hy4-flash）', updated: '2026-12-17', released: '2026-11-16' },
+  'hy4-flash': { input: 0.5, output: 2, cacheRead: 0.02, currency: 'CNY', source: '腾讯云 TokenHub / 混元官网官方价（无峰谷；发布期11/30前半价）', updated: '2026-12-17', released: '2026-11-16' },
   'hy4-free':  { input: 0, output: 0, cacheRead: 0, currency: 'CNY', source: 'WorkBuddy 活动免费档(11/4-11/15)，实际成本 0；付费版见 hy4-flash', updated: '2026-11-16', released: '2026-11-04', },
   // 小米 MiMo V2.6 Pro 官方国内价
   'mimo-v2.6-pro': { input: 3, output: 6, cacheRead: 0.025, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（MiMo-V2.6-Pro）', updated: '2026-12-17', released: '2026-09-21' },
   // 阶跃星辰 Step 5 Preview 官方价（10/14 起缓存命中 0.70）
-  'step-5-preview': { input: 7, output: 20, cacheRead: 0.7, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Step 5 Preview）', updated: '2026-12-17', released: '2026-09-18' },
+  'step-5-preview': { input: 7, output: 20, cacheRead: 0.35, currency: 'CNY', source: '腾讯云 TokenHub 官方价（缓存命中0.35；10-14前老用户仍为0.7）', updated: '2026-12-17', released: '2026-09-18' },
   // MiniMax M3.1 Flash 官方价 $0.15/0.60/0.015（USD 计价，按当前汇率自动折算）
   'minimax-m3.1-flash': { input: 1, output: 4, cacheRead: 0.1, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（MiniMax-M3.1-Flash）', updated: '2026-12-17', released: '2026-07-01' },
 
@@ -228,7 +229,7 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'ernie-5.5-flash-preview': { input: 2, output: 8, cacheRead: 0.2, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（ERNIE-5.5-Flash-Preview）', updated: '2026-12-17', released: '2026-11-23' },
   'ling-3.2-flash': { input: 2, output: 6, cacheRead: 0.4, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Ling-3.2-flash）', updated: '2026-12-17', released: '2026-12-05' },
   'step-5': { input: 7, output: 20, cacheRead: 0.7, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Step 5）', updated: '2026-12-17', released: '2026-11-30' },
-  'deepseek-v4.1-flash-1214': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash 1214）', updated: '2026-12-17', released: '2026-12-14' },
+  'deepseek-v4.1-flash-1214': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: '腾讯云 TokenHub 官方价（空闲时段；高峰时段输入2/输出8/命中0.04）', updated: '2026-12-17', released: '2026-12-14' },
 }
 
 /** 默认汇率：1 USD = ? CNY（2026-11-17 实时汇率，可在价格页修改） */
