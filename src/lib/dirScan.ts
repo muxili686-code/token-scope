@@ -1,0 +1,77 @@
+/**
+ * 目录句柄扫描：配合 File System Access API，记住用户授权的目录后，
+ * 以后一点即可重新扫描该目录下所有日志文件（无需再次手动选择）。
+ * 浏览器不支持时由调用方回退到 webkitdirectory。
+ */
+
+const LOG_EXT = /\.(jsonl|json|csv|tsv|log|txt|zstd|db|sqlite|vscdb)$/i
+// 扫描时跳过的常见噪音目录，避免遍历 node_modules 等拖慢速度
+const SKIP_DIRS = /^(node_modules|\.git|dist|build|\.cache|__pycache__|venv|\.venv)$/i
+
+export function supported(): boolean {
+  return typeof window !== 'undefined' && 'showDirectoryPicker' in window
+}
+
+/** 弹出系统目录选择器，让用户选一次目录并授权 */
+export async function pickDirectory(): Promise<FileSystemDirectoryHandle | null> {
+  if (!supported()) return null
+  try {
+    // @ts-ignore - showDirectoryPicker 尚未进入所有 TS DOM 定义
+    return await window.showDirectoryPicker({ mode: 'read' })
+  } catch {
+    return null // 用户取消
+  }
+}
+
+/** 检查已保存句柄是否仍有读取权限 */
+export async function hasPermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
+  try {
+    const h = handle as any
+    if (typeof h.queryPermission !== 'function') return true // 老浏览器按有权限处理，读取时再兜底
+    const p = await h.queryPermission({ mode: 'read' })
+    return p === 'granted'
+  } catch { return false }
+}
+
+/** 请求权限（需用户手势触发） */
+export async function requestPermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
+  try {
+    const h = handle as any
+    if (typeof h.requestPermission !== 'function') return true
+    return await h.requestPermission({ mode: 'read' }) === 'granted'
+  } catch { return false }
+}
+
+/**
+ * 递归扫描目录句柄，收集日志文件，返回 {file, path, lastModified}。
+ * 限制最多 3000 个文件、深度 6 层，避免超大目录卡死。
+ */
+export async function scanDirectory(
+  handle: FileSystemDirectoryHandle,
+  opts: { maxFiles?: number; maxDepth?: number } = {}
+): Promise<Array<{ file: File; path: string }>> {
+  const maxFiles = opts.maxFiles ?? 3000
+  const maxDepth = opts.maxDepth ?? 6
+  const out: Array<{ file: File; path: string }> = []
+
+  async function walk(dir: FileSystemDirectoryHandle, prefix: string, depth: number): Promise<void> {
+    if (depth > maxDepth || out.length >= maxFiles) return
+    try {
+      // @ts-ignore - values() 迭代器在部分 TS 版本未定义
+      for await (const entry of dir.values()) {
+        if (out.length >= maxFiles) break
+        if (entry.kind === 'directory') {
+          if (!SKIP_DIRS.test(entry.name)) await walk(entry as FileSystemDirectoryHandle, prefix + entry.name + '/', depth + 1)
+        } else if (entry.kind === 'file' && LOG_EXT.test(entry.name)) {
+          try {
+            const f = await (entry as FileSystemFileHandle).getFile()
+            out.push({ file: f, path: prefix + entry.name })
+          } catch { /* 单个文件读取失败则跳过 */ }
+        }
+      }
+    } catch { /* 目录不可读则跳过 */ }
+  }
+
+  await walk(handle, '', 0)
+  return out
+}
