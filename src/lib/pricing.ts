@@ -130,6 +130,15 @@ export function toCNY(cost: Cost, rate: number): number {
   return cost.currency === 'USD' ? cost.total * rate : cost.total
 }
 
+/**
+ * 一般用量综合单价（AIHOT 口径）：缓存命中 : 输入 : 输出 = 7 : 2 : 1 折算，
+ * 返回人民币/百万 token。用于跨模型比较成本，也是"按一般用量估算对应 token 价格"的单价。
+ */
+export function blendedUnitPriceCNY(price: Price, rate: number): number {
+  const f = (v: number) => price.currency === 'USD' ? v * rate : v
+  return (f(price.cacheRead) * 7 + f(price.input) * 2 + f(price.output) * 1) / 10
+}
+
 /** 聚合到模型维度，成本统一折算为 CNY */
 export function aggregate(records: UsageRecord[], prices: Record<string, Price>, rate: number): ModelAgg[] {
   const map = new Map<string, ModelAgg>()
