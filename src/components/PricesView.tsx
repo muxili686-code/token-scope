@@ -130,7 +130,17 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
             {rows.map(([k, p]) => (
               <tr key={k}>
                 <td>
-                  <div className="font-semibold">{k}</div>
+                  <div className="font-semibold flex items-center gap-1.5">
+                    {k}
+                    {p.peak && (
+                      <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 cursor-help"
+                        title={p.peakRule === 'night'
+                          ? `夜间优惠 22:00–次日8:00：¥${p.peak.input}/${p.peak.output}/命中¥${p.peak.cacheRead}（每百万token）`
+                          : `分时计价 · 工作日9-12/14-18高峰：¥${p.peak.input}/${p.peak.output}/命中¥${p.peak.cacheRead} · 其余时段按下表空闲价`}>
+                        分时{p.peakRule === 'night' ? '·夜间' : '·峰谷'}
+                      </span>
+                    )}
+                  </div>
                   {p.estimated && <span className="text-[10px] text-amber-600">估算·请校正</span>}
                 </td>
                 {editing === k ? (
