@@ -6,6 +6,7 @@ import { exportAggsCSV, exportRecordsCSV, exportReportPNG } from '../lib/export'
 import type { UsageRecord, ModelAgg } from '../types'
 import type { ImportBatch } from '../lib/storage'
 import { fmtInt, fmtCompact, fmtMoney, fmtDateTime } from '../lib/format'
+import { matchPrice, blendedUnitPriceCNY } from '../lib/pricing'
 import { DailyCostChart, VendorPieChart, DailyTokenStack, TokenComposition, CostTreemap, ToolRanking, CommandRanking, TimeDistribution, AnnualHeatmap } from './Charts'
 import { WorkspaceDistribution, DailyHeatmap, RequestSizeDistribution, SessionTable, ContextBreakdown } from './AnalysisPanels'
 
@@ -14,6 +15,8 @@ interface Props {
   aggs: ModelAgg[]
   batches: ImportBatch[]
   selectedIds: string[]
+  prices: Record<string, import('../types').Price>
+  rate: number
   onSelectBatches: (ids: string[]) => void
   onGoSource: () => void
 }
@@ -35,7 +38,7 @@ function Kpi({ icon, label, value, sub, accent }: any) {
   )
 }
 
-export default function Dashboard({ records, aggs, batches, selectedIds, onSelectBatches, onGoSource }: Props) {
+export default function Dashboard({ records, aggs, batches, selectedIds, prices, rate, onSelectBatches, onGoSource }: Props) {
   const [range, setRange] = useState<Range>('all')
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
@@ -329,17 +332,23 @@ export default function Dashboard({ records, aggs, batches, selectedIds, onSelec
       <div className="card card-pad overflow-x-auto">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-bold text-sm">按模型明细</h3>
-          <span className="tag flex gap-1"><Info size={11} /> 按输入/输出/缓存分别计价</span>
+          <span className="tag flex gap-1"><Info size={11} /> 精确=分项计价 · 一般用量=缓存:输入:输出 7:2:1 折算</span>
         </div>
         <table className="dt">
           <thead>
             <tr>
               <th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>缓存命中</th>
-              <th>总 Token</th><th>费用 ¥</th>
+              <th>总 Token</th><th>精确费用 ¥</th>
+              <th className="cursor-help" title="缓存:输入:输出 = 7:2:1 折算的综合单价（元/百万token）">一般用量 ¥/M</th>
+              <th className="cursor-help" title="按一般用量综合单价 × 总 Token 估算">按一般用量 ¥</th>
             </tr>
           </thead>
           <tbody>
-            {scopedAggs.map(a => (
+            {scopedAggs.map(a => {
+              const { price } = matchPrice(a.model, prices)
+              const blended = blendedUnitPriceCNY(price, rate)
+              const blendedCost = blended * a.totalTokens / 1e6
+              return (
               <tr key={a.model}>
                 <td>
                   <div className="font-semibold">{a.model}</div>
@@ -351,10 +360,13 @@ export default function Dashboard({ records, aggs, batches, selectedIds, onSelec
                 <td>{fmtCompact(a.cacheRead)}</td>
                 <td className="font-semibold">{fmtCompact(a.totalTokens)}</td>
                 <td className="font-bold">{fmtMoney(a.costCNY)}</td>
+                <td className="mono text-indigo-600">{fmtMoney(blended)}</td>
+                <td className="mono">{fmtMoney(blendedCost)}</td>
               </tr>
-            ))}
+            )})}
           </tbody>
         </table>
+        <p className="text-[10px] faint mt-2">「精确费用」按输入/输出/缓存分别计价，与实际账单一致；「一般用量」是榜单提供的综合参考口径，用于快速比较与估算。</p>
       </div>
     </div>
   )
