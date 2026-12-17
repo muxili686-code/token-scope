@@ -3,6 +3,7 @@ import { RotateCcw, Info, Pencil, Check, X, ExternalLink } from 'lucide-react'
 import type { Price } from '../types'
 import { DEFAULT_PRICES, DEFAULT_USD_CNY } from '../data/prices'
 import { fmtMoney } from '../lib/format'
+import { blendedUnitPriceCNY } from '../lib/pricing'
 
 interface Props {
   prices: Record<string, Price>
@@ -123,7 +124,9 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
         <table className="dt">
           <thead>
             <tr>
-              <th>模型</th><th>输入 ¥</th><th>输出 ¥</th><th>缓存命中 ¥</th><th>发布日期</th><th></th>
+              <th>模型</th><th>输入 ¥</th><th>输出 ¥</th><th>缓存命中 ¥</th>
+              <th className="cursor-help" title="按 缓存:输入:输出 = 7:2:1 折算的综合单价，用于比较成本与估算用量价格">一般用量 ¥</th>
+              <th>发布日期</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -148,6 +151,7 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
                     <td><input className="input w-20 !py-1 text-right" value={draft.input} onChange={e => setDraft({ ...draft, input: e.target.value })} /></td>
                     <td><input className="input w-20 !py-1 text-right" value={draft.output} onChange={e => setDraft({ ...draft, output: e.target.value })} /></td>
                     <td><input className="input w-20 !py-1 text-right" value={draft.cacheRead} onChange={e => setDraft({ ...draft, cacheRead: e.target.value })} /></td>
+                    <td className="mono text-indigo-600 font-semibold">{fmtMoney(blendedUnitPriceCNY(p, rate), 'CNY')}</td>
                     <td className="text-[11px] muted mono">{p.released || '—'}</td>
                     <td>
                       <div className="flex justify-end gap-1">
@@ -161,6 +165,7 @@ export default function PricesView({ prices, rate, onChange, onToast }: Props) {
                     <td className="mono">{fmtMoney(toCNY(p.input, p.currency), 'CNY')}</td>
                     <td className="mono">{fmtMoney(toCNY(p.output, p.currency), 'CNY')}</td>
                     <td className="mono muted">{fmtMoney(toCNY(p.cacheRead, p.currency), 'CNY')}</td>
+                    <td className="mono text-indigo-600 font-semibold" title="缓存:输入:输出 = 7:2:1 折算">{fmtMoney(blendedUnitPriceCNY(p, rate), 'CNY')}</td>
                     <td className="text-[11px] muted mono">{p.released || '—'}</td>
                     <td><button className="btn btn-ghost btn-sm" onClick={() => startEdit(k)}><Pencil size={13} /></button></td>
                   </>
