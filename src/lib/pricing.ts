@@ -36,6 +36,9 @@ export function normalizeModel(name: string): string {
   if (!name) return ''
   return name.toLowerCase()
     .replace(/^accounts\/[^\/]+\/models\//, '')  // vertex ai 前缀
+    .replace(/^[^\/]+\//, '')                     // openrouter/厂商前缀：openai/gpt-x → gpt-x
+    .replace(/[\s（(\[].*$/, '')                  // 去掉 "(max)" "[beta]" 等后缀说明
+    .replace(/_/g, '-')                           // 下划线统一为连字符
     .replace(/[-_]202\d{4}$/, '')                 // -20241120 日期尾缀
     .trim()
 }
@@ -49,6 +52,12 @@ export function isFreeModel(model: string): boolean {
 export function matchPrice(model: string, prices: Record<string, Price>): { price: Price; key: string; matched: boolean } {
   const n = normalizeModel(model)
   if (prices[n]) return { price: prices[n], key: n, matched: true }
+  // 分隔符容差：把 key 的点号也归一成连字符再比一次（gpt-6.3-astra ↔ gpt-6-3-astra）
+  const dash = (s: string) => s.replace(/\./g, '-')
+  const nd = dash(n)
+  for (const k of Object.keys(prices)) {
+    if (dash(k) === nd) return { price: prices[k], key: k, matched: true }
+  }
   // 免费档：匹配到任意含 free 的 key（如 hy4-free），或没有精确项时按 0 成本
   if (isFreeModel(n)) {
     const freeKeys = Object.keys(prices).filter(k => isFreeModel(k))
