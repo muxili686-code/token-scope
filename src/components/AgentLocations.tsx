@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MapPin, ChevronDown, ChevronRight, FileCode2, Cloud, Info, CheckCircle2, AlertCircle, FolderOpen } from 'lucide-react'
 
-interface Agent {
+export interface Agent {
   name: string
   path: string
   /** direct=可直接读取, convert=需先在工具内导出, blocked=需导出用量账单 */
@@ -9,7 +9,7 @@ interface Agent {
 }
 
 /** 本地日志型工具：名称 + 常见位置 + 读取方式 */
-const CODING_AGENTS: Agent[] = [
+export const CODING_AGENTS: Agent[] = [
   { name: 'WorkBuddy / CodeBuddy', path: '~/.workbuddy/projects/', support: 'direct' },
   { name: 'Claude Code', path: '~/.claude/projects/', support: 'direct' },
   { name: 'Qoder CLI（阿里）', path: '~/.qoder/projects/', support: 'direct' },
