@@ -87,9 +87,9 @@ export const DEFAULT_PRICES: Record<string, Price> = {
 
   // ---------- 用量截图中识别到的 2026 新模型（官方价，人民币/百万token）----------
   // DeepSeek V4 系列：官方 api-docs 价 $0.14/$0.28（flash）、$0.435/$0.87（pro）；国内 8/17 起峰谷，取均值口径
-  'deepseek-v4.1-flash': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash）', updated: '2026-12-17', released: '2026-09-10' },
-  'deepseek-v4-flash':   { input: 1.5, output: 4.5, cacheRead: 0.05, currency: 'CNY', source: 'DeepSeek V4 Flash 官方国内价(8/17峰谷,取闲时)', updated: '2026-11-16', released: '2026-07-31', },
-  'deepseek-v4-pro':     { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: 'DeepSeek V4 Pro 官方国内价(8/17峰谷,取闲时)', updated: '2026-11-16', released: '2026-08-13', },
+  'deepseek-v4.1-flash': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash）', updated: '2026-12-17', released: '2026-09-10', peak: { input: 2, output: 8, cacheRead: 0.04 }, peakRule: 'workday' },
+  'deepseek-v4-flash':   { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'DeepSeek 官方峰谷价(闲时1/4/0.02，高峰2/8/0.04)', updated: '2026-12-17', released: '2026-07-31', peak: { input: 2, output: 8, cacheRead: 0.04 }, peakRule: 'workday' },
+  'deepseek-v4-pro':     { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: 'DeepSeek 官方峰谷价(闲时4.5/13.5/0.15，高峰9/27/0.3)', updated: '2026-12-17', released: '2026-08-13', peak: { input: 9, output: 27, cacheRead: 0.3 }, peakRule: 'workday' },
   // 腾讯混元：hy3 官方 1/4/0.25；hy4 刊例 6/18/0.3；hy4-flash 11/16 新发布 0.5/2/0.02；hy4-free 为 WorkBuddy 免费档 → 按 0 成本
   'hy3':       { input: 1, output: 4, cacheRead: 0.25, currency: 'CNY', source: '腾讯混元官方 hunyuan.tencent.com/research/hy3', updated: '2026-11-16', released: '2026-06', },
   'hy4': { input: 6, output: 18, cacheRead: 0.3, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Hy4）', updated: '2026-12-17', released: '2026-11-03' },
@@ -161,9 +161,9 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'minimax-large-4':   { input: 1,   output: 4,   cacheRead: 0.1,  currency: 'USD', source: '按大模型档估算，请校正', updated: '2026-11-17', estimated: true, released: '2025', },
 
   // ---------- 图中识别到的其他 2026 模型（官网未公开价，估算待校正）----------
-  'deepseek-v4.1-flash-1017': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash 1017）', updated: '2026-12-17', released: '2026-10-17' },
-  'deepseek-v4-pro-0815':     { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: '同 DeepSeek V4 Pro 官方价(0815 快照)', updated: '2026-11-17', released: '2026-08-15', },
-  'deepseek-v4-flash-thinking':{ input: 1.5, output: 4.5, cacheRead: 0.05, currency: 'CNY', source: '同 V4 Flash 档估算(thinking 变体)', updated: '2026-11-17', estimated: true, released: '2026-07-31', },
+  'deepseek-v4.1-flash-1017': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash 1017）', updated: '2026-12-17', released: '2026-10-17', peak: { input: 2, output: 8, cacheRead: 0.04 }, peakRule: 'workday' },
+  'deepseek-v4-pro-0815':     { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: '同 DeepSeek V4 Pro 官方价(0815 快照)', updated: '2026-11-17', released: '2026-08-15', peak: { input: 9, output: 27, cacheRead: 0.3 }, peakRule: 'workday' },
+  'deepseek-v4-flash-thinking':{ input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: '同 V4.1 Flash 档(thinking 变体，峰谷)', updated: '2026-11-17', released: '2026-07-31', peak: { input: 2, output: 8, cacheRead: 0.04 }, peakRule: 'workday' },
   'glm-5.1':           { input: 2,   output: 8,   cacheRead: 0.4, currency: 'CNY', source: '按 GLM 5.x 档估算，官网已迭代', updated: '2026-11-17', estimated: true, released: '2026-05', },
   'step-3.5-preview':  { input: 7,   output: 20,  cacheRead: 0.7, currency: 'CNY', source: '按 Step 5 档估算，请校正', updated: '2026-11-17', estimated: true, released: '2026-04', },
   'mimo-v2.5':         { input: 3,   output: 6,   cacheRead: 0.025,currency: 'CNY', source: '同 MiMo V2.6 档估算，请校正', updated: '2026-11-17', estimated: true, released: '2026-07', },
@@ -206,8 +206,8 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'inking-2-small': { input: 2, output: 6.67, cacheRead: 0.2, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥2/¥6.67/命中0.2)', updated: '2026-11-17', released: '2026-08', },
   'inking': { input: 6.67, output: 27, cacheRead: 1.13, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥6.67/¥27/命中1.13)', updated: '2026-11-17', released: '2026-05', },
   'inking-small': { input: 2, output: 8, cacheRead: 0.4, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥2/¥8/命中0.4)', updated: '2026-11-17', released: '2026-05', },
-  'deepseek-v4-flash-0731': { input: 1.5, output: 4.5, cacheRead: 0.05, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥1.5/¥4.5/命中0.05)', updated: '2026-11-17', released: '2026-07-31', },
-  'deepseek-v4-pro-0813': { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4 Pro 0813）', updated: '2026-12-17', released: '2026-08-13' },
+  'deepseek-v4-flash-0731': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'DeepSeek 官方峰谷价(闲时1/4/0.02，高峰2/8/0.04)', updated: '2026-12-17', released: '2026-07-31', peak: { input: 2, output: 8, cacheRead: 0.04 }, peakRule: 'workday' },
+  'deepseek-v4-pro-0813': { input: 4.5, output: 13.5, cacheRead: 0.15, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4 Pro 0813）', updated: '2026-12-17', released: '2026-08-13', peak: { input: 9, output: 27, cacheRead: 0.3 }, peakRule: 'workday' },
   'deepseek-v4-pro-preview': { input: 3, output: 6, cacheRead: 0.025, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4 Pro Preview）', updated: '2026-12-17', released: '2026-07-01' },
   'deepseek-v4-flash-preview': { input: 1, output: 2, cacheRead: 0.02, currency: 'CNY', source: 'Artificial Analysis 榜单价(¥1/¥2/命中0.02)', updated: '2026-11-17', released: '2026-07', },
   'minimax-m3': { input: 2.1, output: 8.4, cacheRead: 0.42, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（MiniMax-M3）', updated: '2026-12-17', released: '2026-06-01' },
@@ -225,10 +225,10 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'inkling-2-small': { input: 0.3, output: 1, cacheRead: 0.03, currency: 'USD', source: 'AIHOT 官方价 2026-12-17（Inkling 2 Small）', updated: '2026-12-17', released: '2026-11-05' },
   'inkling': { input: 1, output: 4.05, cacheRead: 0.175, currency: 'USD', source: 'AIHOT 官方价 2026-12-17（Inkling）', updated: '2026-12-17', released: '2026-05-01' },
   'inkling-small': { input: 0.3, output: 1.2, cacheRead: 0.06, currency: 'USD', source: 'AIHOT 官方价 2026-12-17（Inkling-Small）', updated: '2026-12-17', released: '2026-05-01' },
-  'ernie-5.5-flash-preview': { input: 2, output: 8, cacheRead: 0.2, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（ERNIE-5.5-Flash-Preview）', updated: '2026-12-17', released: '2026-11-23' },
+  'ernie-5.5-flash-preview': { input: 2, output: 8, cacheRead: 0.2, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（ERNIE-5.5-Flash-Preview，22:00-8:00优惠1/4/0.1）', updated: '2026-12-17', released: '2026-11-23', peak: { input: 1, output: 4, cacheRead: 0.1 }, peakRule: 'night' },
   'ling-3.2-flash': { input: 2, output: 6, cacheRead: 0.4, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Ling-3.2-flash）', updated: '2026-12-17', released: '2026-12-05' },
   'step-5': { input: 7, output: 20, cacheRead: 0.7, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（Step 5）', updated: '2026-12-17', released: '2026-11-30' },
-  'deepseek-v4.1-flash-1214': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash 1214）', updated: '2026-12-17', released: '2026-12-14' },
+  'deepseek-v4.1-flash-1214': { input: 1, output: 4, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-17（DeepSeek V4.1 Flash 1214）', updated: '2026-12-17', released: '2026-12-14', peak: { input: 2, output: 8, cacheRead: 0.04 }, peakRule: 'workday' },
 }
 
 /** 默认汇率：1 USD = ? CNY（2026-11-17 实时汇率，可在价格页修改） */
