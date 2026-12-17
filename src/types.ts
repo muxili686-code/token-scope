@@ -53,6 +53,10 @@ export interface Price {
   released?: string
   /** 是否估算（官网未公开时） */
   estimated?: boolean
+  /** 高峰时段单价（分时计价模型才有；基础价=空闲时段价） */
+  peak?: { input: number; output: number; cacheRead: number }
+  /** 峰谷规则：workday=工作日9-12/14-18高峰(北京时间)，night=22:00-次日8:00优惠 */
+  peakRule?: 'workday' | 'night'
 }
 
 /** 成本结果 */
