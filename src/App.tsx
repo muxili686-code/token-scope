@@ -179,6 +179,8 @@ export default function App() {
                     aggs={aggs}
                     batches={batches}
                     selectedIds={boardBatchIds}
+                    prices={prices}
+                    rate={rate}
                     onSelectBatches={setBoardBatchIds}
                     onGoSource={() => setView('analyze')}
                   />
