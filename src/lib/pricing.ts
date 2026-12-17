@@ -80,12 +80,43 @@ export function matchPrice(model: string, prices: Record<string, Price>): { pric
   return { price: FALLBACK_PRICE, key: '', matched: false }
 }
 
+/**
+ * 判断某条请求是否处于高峰时段（北京时间）。
+ * workday：周一至周五 9:00–12:00、14:00–18:00；周末与其余时段为空闲。
+ * night：22:00–次日 8:00 为优惠时段。
+ */
+export function isPeakTime(ts: number, rule: Price['peakRule']): boolean {
+  if (!rule || !ts) return false
+  // 把时间戳换算到北京时间的“本地字段”：UTC+8 后用 getUTC* 读取
+  const bj = new Date(ts + 8 * 3600 * 1000)
+  const day = bj.getUTCDay()  // 0=周日
+  const h = bj.getUTCHours() + bj.getUTCMinutes() / 60
+  if (rule === 'workday') {
+    if (day === 0 || day === 6) return false
+    return (h >= 9 && h < 12) || (h >= 14 && h < 18)
+  }
+  if (rule === 'night') return h >= 22 || h < 8
+  return false
+}
+
+/** 取某条记录在该价格下实际生效的单价（含分时判定） */
+export function priceForRecord(rec: UsageRecord, price: Price): { input: number; output: number; cacheRead: number; cacheWrite?: number; peak: boolean } {
+  const peak = !!price.peak && isPeakTime(rec.ts, price.peakRule)
+  const p = peak && price.peak ? price.peak : price
+  return {
+    input: p.input, output: p.output, cacheRead: p.cacheRead,
+    cacheWrite: peak ? undefined : price.cacheWrite, // 高峰档未给写入价时按 input*1.25
+    peak,
+  }
+}
+
 /** 计算单条记录成本（返回模型原生币种的成本） */
 export function calcCost(rec: UsageRecord, price: Price): Cost {
-  const inputCost = (rec.input / 1e6) * price.input
-  const outputCost = ((rec.output + rec.reasoning) / 1e6) * price.output
-  const cacheReadCost = (rec.cacheRead / 1e6) * price.cacheRead
-  const cw = price.cacheWrite ?? price.input * 1.25
+  const eff = priceForRecord(rec, price)
+  const inputCost = (rec.input / 1e6) * eff.input
+  const outputCost = ((rec.output + rec.reasoning) / 1e6) * eff.output
+  const cacheReadCost = (rec.cacheRead / 1e6) * eff.cacheRead
+  const cw = eff.cacheWrite ?? eff.input * 1.25
   const cacheWriteCost = (rec.cacheWrite / 1e6) * cw
   return {
     inputCost, outputCost, cacheReadCost, cacheWriteCost,
