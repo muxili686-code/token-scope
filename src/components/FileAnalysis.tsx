@@ -44,6 +44,7 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   const [showAutoGrab, setShowAutoGrab] = useState(false)
   const [savedHandles, setSavedHandles] = useState<AgentHandle[]>([])
   const [grabbing, setGrabbing] = useState<string | null>(null)
+  const [grabResult, setGrabResult] = useState<{ name: string; files: number; records: number; hint?: string } | null>(null)
   const dirRef = useRef<HTMLInputElement>(null)
 
   // 载入已授权的 Agent 目录
@@ -56,28 +57,44 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
       dirRef.current?.click()
       return
     }
-    onToast(`请在弹窗中打开：${agent.path.replace(/（.*$/, '')} ，选好后点“选择文件夹”`)
+    onToast(`请在弹窗中选 ${agent.name} 的日志文件夹（可点右侧"复制路径"粘贴到地址栏）`)
     const handle = await pickDirectory()
     if (!handle) return
     const id = agent.name
     const rec: AgentHandle = { id, name: agent.name, handle, savedAt: Date.now() }
     await saveAgentHandle(rec)
     setSavedHandles(prev => [...prev.filter(h => h.id !== id), rec])
-    onToast(`已记住 ${agent.name} 的目录，现在正在扫描…`)
+    onToast(`已记住 ${agent.name} 的目录，正在扫描…`)
     await grabFromHandle(handle, agent.name)
   }
 
   /** 一键重扫某个已授权 Agent 的目录 */
   async function grabFromHandle(handle: FileSystemDirectoryHandle, name: string) {
     setGrabbing(name)
+    setGrabResult(null)
     try {
       let ok = await hasPermission(handle)
       if (!ok) ok = await requestPermission(handle)
-      if (!ok) { onToast('目录授权已失效，请重新绑定'); return }
+      if (!ok) {
+        setGrabResult({ name, files: 0, records: 0, hint: '目录授权已失效，请删除后重新绑定' })
+        return
+      }
       const found = await scanDirectory(handle)
-      if (!found.length) { onToast('该目录下未找到日志文件'); return }
-      // 复用现有解析流程（handleFiles 接收 File[]）
-      await handleFiles(found.map(f => f.file))
+      if (!found.length) {
+        setGrabResult({ name, files: 0, records: 0, hint: '这个文件夹里没有找到用量日志。请确认选的是该工具专门存放 .jsonl 会话日志的目录（不是文档或安装目录）。' })
+        return
+      }
+      // quiet 模式解析：不自动跳看板，先显示结果
+      const n = await handleFiles(found.map(f => f.file), { quiet: true })
+      if (n > 0) {
+        setGrabResult({ name, files: found.length, records: n })
+        onToast(`已识别 ${fmtInt(n)} 条用量，正在打开看板…`)
+        setTimeout(onGoDashboard, 700)
+      } else {
+        setGrabResult({ name, files: found.length, records: 0, hint: `找到 ${found.length} 个日志文件，但没有解析出用量。可能这些是工具结果文件而非会话日志，请改选更上层的会话日志目录。` })
+      }
+    } catch (e: any) {
+      setGrabResult({ name, files: 0, records: 0, hint: '读取目录时出错：' + (e?.message || '未知错误') })
     } finally {
       setGrabbing(null)
     }
@@ -86,7 +103,21 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   async function unbindAgent(id: string) {
     await deleteAgentHandle(id)
     setSavedHandles(prev => prev.filter(h => h.id !== id))
+    setGrabResult(null)
     onToast('已取消该目录的记忆')
+  }
+
+  /** 把 ~/.workbuddy/projects 转成可粘贴到文件夹地址栏的 Windows 路径提示 */
+  function pathHint(p: string): string {
+    return p.replace(/（.*$/, '').replace(/^~\//, 'C:\\Users\\你的用户名\\').replace(/\//g, '\\')
+  }
+
+  function copyPath(p: string) {
+    const text = pathHint(p)
+    navigator.clipboard?.writeText(text).then(
+      () => onToast('路径已复制，粘贴到文件夹窗口顶部地址栏即可直达'),
+      () => onToast('复制失败，请手动记下路径：' + text)
+    )
   }
 
   function loadDemo() {
@@ -98,9 +129,9 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
     setTimeout(onGoDashboard, 400)
   }
 
-  async function handleFiles(input: FileList | File[]) {
-    const arr = Array.from(input).filter(f => /\.(jsonl|json|csv|tsv|log|txt|zstd|db|sqlite|vscdb)$/i.test(f.name))
-    if (!arr.length) { onToast('未找到可识别的文件（支持 .jsonl/.json/.csv/.zstd/.db）'); return }
+  async function handleFiles(input: FileList | File[], opts?: { quiet?: boolean }): Promise<number> {
+    const arr = Array.from(input).filter(f => /\.(jsonl|json|csv|tsv|log|txt|zstd|db|sqlite|vscdb|ndjson)$/i.test(f.name))
+    if (!arr.length) { if (!opts?.quiet) onToast('未找到可识别的文件（支持 .jsonl/.json/.csv/.zstd/.db）'); return 0 }
     setParsing(true)
     try {
       const added: UsageRecord[] = []
@@ -125,19 +156,22 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
         }
       }
       if (!added.length) {
-        onToast('文件里没解析出用量。请确认是含 usage/token 字段的会话日志或账单')
+        if (!opts?.quiet) onToast('文件里没解析出用量。请确认是含 usage/token 字段的会话日志或账单')
       } else {
         setRecords(prev => [...prev, ...added])
         setFiles(prev => [...prev, ...stats])
         const label = arr.length === 1 ? arr[0].name : `${arr[0].name} 等 ${arr.length} 个文件`
         onData(added, label)
-        const models = new Set(added.map(r => r.model)).size
-        onToast(`识别 ${fmtInt(added.length)} 条请求 · ${models} 个模型，正在打开看板…`)
-        // 分析完成直接跳到总览看板，避免停留在本页的长结果区
-        setTimeout(onGoDashboard, 400)
+        if (!opts?.quiet) {
+          const models = new Set(added.map(r => r.model)).size
+          onToast(`识别 ${fmtInt(added.length)} 条请求 · ${models} 个模型，正在打开看板…`)
+          setTimeout(onGoDashboard, 400)
+        }
       }
+      return added.length
     } catch (e: any) {
       onToast('解析失败：' + (e?.message || '未知错误'))
+      return 0
     } finally {
       setParsing(false)
     }
@@ -278,17 +312,33 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
                 </div>
               </div>
             )}
+            {/* 抓取结果反馈：明确显示扫到什么，避免“点了没反应” */}
+            {grabResult && (
+              <div className={'mb-3 p-2.5 rounded-lg border text-xs ' + (grabResult.records > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800')}>
+                <div className="font-bold flex items-center gap-1.5 mb-1">
+                  {grabResult.records > 0 ? <><CheckCircle2 size={14} /> {grabResult.name} · 抓取成功</> : <><AlertTriangle size={14} /> {grabResult.name} · 未识别到用量</>}
+                </div>
+                <div className="text-[11px]">扫描日志文件 {grabResult.files} 个 · 识别用量 {fmtInt(grabResult.records)} 条</div>
+                {grabResult.hint && <div className="text-[11px] mt-1 leading-relaxed">{grabResult.hint}</div>}
+              </div>
+            )}
             {/* 工具列表：首次绑定 */}
             <div className="text-[10px] faint mb-1.5">{savedHandles.length ? '添加其他工具' : '选择你使用的工具（首次需选一次文件夹）'}</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {CODING_AGENTS.filter(a => a.support === 'direct').map(a => (
-                <button key={a.name} className="flex items-center gap-2 text-left px-2.5 py-2 rounded-lg bg-white border hover:border-indigo-300 hover:bg-indigo-50 transition text-xs"
-                  disabled={!!grabbing || parsing} onClick={() => bindAgent(a)}>
-                  <Database size={13} className="text-emerald-600 shrink-0" />
-                  <span className="flex-1 truncate font-medium">{a.name}</span>
-                  <span className="text-[9px] faint truncate max-w-[110px]" title={a.path}>{a.path.split('/').slice(-2, -1)[0]}</span>
-                </button>
+                <div key={a.name} className="flex items-center rounded-lg bg-white border hover:border-indigo-300 transition">
+                  <button className="flex-1 min-w-0 flex items-center gap-2 text-left px-2.5 py-2 text-xs"
+                    disabled={!!grabbing || parsing} onClick={() => bindAgent(a)}>
+                    <Database size={13} className="text-emerald-600 shrink-0" />
+                    <span className="flex-1 truncate font-medium">{a.name}</span>
+                  </button>
+                  <button className="shrink-0 px-2 py-2 text-[9px] font-semibold text-indigo-600 hover:bg-indigo-50 border-l"
+                    title={'复制路径：' + pathHint(a.path)} onClick={() => copyPath(a.path)}>复制路径</button>
+                </div>
               ))}
+            </div>
+            <div className="mt-2 p-2 rounded-lg bg-indigo-50/70 text-[10px] text-slate-600 leading-relaxed">
+              <b>找不到文件夹？</b> 点右侧「复制路径」→ 在下面选文件夹的窗口里，把路径粘贴到<b>顶部地址栏</b>回车即可直达。例如 WorkBuddy 的日志在 <code className="mono bg-white px-1 rounded">C:\Users\你的用户名\.workbuddy\projects</code>（把"你的用户名"换成自己的）。
             </div>
             <p className="text-[10px] faint mt-2 flex items-center gap-1"><Info size={11} /> 需先在本地安装并使用过该工具、产生过用量日志；云端 App（ChatGPT/豆包等）请走「API 导入」或导出账单。</p>
           </div>
