@@ -11,7 +11,8 @@ export interface ImportBatch {
 
 const DB_NAME = 'tokenscope-db'
 const STORE = 'batches'
-const VERSION = 1
+const HANDLES = 'handles'
+const VERSION = 2
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -21,9 +22,53 @@ function openDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE, { keyPath: 'id' })
       }
+      if (!db.objectStoreNames.contains(HANDLES)) {
+        db.createObjectStore(HANDLES, { keyPath: 'id' })
+      }
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
+  })
+}
+
+/** 已授权的 Agent 目录句柄（记住后下次一点即自动重扫） */
+export interface AgentHandle {
+  id: string            // agent 标识
+  name: string          // 显示名
+  handle: FileSystemDirectoryHandle
+  savedAt: number
+}
+
+export async function saveAgentHandle(h: AgentHandle): Promise<void> {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(HANDLES, 'readwrite')
+    tx.objectStore(HANDLES).put(h)
+    tx.oncomplete = () => { db.close(); resolve() }
+    tx.onerror = () => { db.close(); reject(tx.error) }
+  })
+}
+
+export async function loadAgentHandles(): Promise<AgentHandle[]> {
+  try {
+    const db = await openDB()
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(HANDLES, 'readonly')
+      const req = tx.objectStore(HANDLES).getAll()
+      req.onsuccess = () => resolve(req.result as AgentHandle[])
+      req.onerror = () => reject(req.error)
+      tx.oncomplete = () => db.close()
+    })
+  } catch { return [] }
+}
+
+export async function deleteAgentHandle(id: string): Promise<void> {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(HANDLES, 'readwrite')
+    tx.objectStore(HANDLES).delete(id)
+    tx.oncomplete = () => { db.close(); resolve() }
+    tx.onerror = () => { db.close(); reject(tx.error) }
   })
 }
 
