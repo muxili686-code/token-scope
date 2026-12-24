@@ -3,7 +3,7 @@ import {
   LayoutDashboard, ScanSearch, Calculator, Tags, ShieldCheck, Menu, X,
 } from 'lucide-react'
 import type { UsageRecord, View, Price } from './types'
-import { loadPrices, savePrices, loadRate, saveRate, aggregate } from './lib/pricing'
+import { loadPrices, savePrices, loadRate, saveRate, aggregate, dedupRecords, recordFingerprint } from './lib/pricing'
 import {
   loadBatches, saveBatch, deleteBatch as dbDeleteBatch,
   renameBatch as dbRenameBatch, clearBatches, newBatchId, type ImportBatch,
@@ -42,12 +42,12 @@ export default function App() {
     return () => clearTimeout(t)
   }, [toast])
 
-  // 全部记录（用于顶部计数）与看板数据源记录
-  const allRecords = useMemo(() => batches.flatMap(b => b.records), [batches])
+  // 全部记录（用于顶部计数）与看板数据源记录：多批次合并时自动去重，避免重复扫描重复计数
+  const allRecords = useMemo(() => dedupRecords(batches.flatMap(b => b.records)), [batches])
   const boardBatches = useMemo(() =>
     boardBatchIds.length ? batches.filter(b => boardBatchIds.includes(b.id)) : batches,
     [batches, boardBatchIds])
-  const boardRecords = useMemo(() => boardBatches.flatMap(b => b.records), [boardBatches])
+  const boardRecords = useMemo(() => dedupRecords(boardBatches.flatMap(b => b.records)), [boardBatches])
   const aggs = useMemo(() => aggregate(boardRecords, prices, rate), [boardRecords, prices, rate])
 
   /** 在总览看板中打开指定批次（或全部） */
@@ -63,15 +63,27 @@ export default function App() {
 
   async function addData(incoming: UsageRecord[], name?: string) {
     if (!incoming.length) return
+    // 增量去重：已导入过的记录不再重复入库，避免重复扫描重复计数
+    const existing = new Set<string>()
+    for (const b of batches) for (const r of b.records) existing.add(recordFingerprint(r))
+    const fresh = dedupRecords(incoming, existing)
+    const skipped = incoming.length - fresh.length
+    if (!fresh.length) {
+      setToast('这批日志已全部导入过，无新增记录')
+      setBoardBatchIds([]) // 看板显示全部已去重数据
+      setView('dashboard')
+      return
+    }
     const batch: ImportBatch = {
       id: newBatchId(),
       name: name || `导入 ${new Date().toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`,
       createdAt: Date.now(),
-      count: incoming.length,
-      records: incoming,
+      count: fresh.length,
+      records: fresh,
     }
     setBatches(prev => [batch, ...prev])
-    setBoardBatchIds([batch.id]) // 看板默认只显示刚导入的这批
+    setBoardBatchIds([]) // 跨平台合并：默认看全部平台的合并视图（去重后）
+    if (skipped > 0) setToast(`新增 ${fresh.length} 条，已自动跳过 ${skipped} 条重复记录`)
     try { await saveBatch(batch) } catch { setToast('数据已载入，但保存到本机失败') }
   }
 
