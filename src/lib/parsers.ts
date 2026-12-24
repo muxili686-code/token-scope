@@ -43,6 +43,35 @@ export function inferVendor(model: string): string {
   return '其他'
 }
 
+/** 识别一条日志来自哪个 Agent / 平台（用于跨平台合并） */
+export function detectPlatform(o: any, model?: string): string {
+  if (!o || typeof o !== 'object') return '其他'
+  // WorkBuddy / CodeBuddy：providerData 包装 + rawUsage
+  if (o.providerData && (o.providerData.rawUsage || o.providerData.usage || o.providerData.agent)) return 'WorkBuddy'
+  // OpenAI Codex：事件流带 payload / turn_context / token_count
+  if (o.payload || o.type === 'turn_context' || o.type === 'token_count' || o.type === 'event_msg') return 'Codex'
+  // Gemini CLI：usageMetadata
+  if (o.usageMetadata || o.data?.usageMetadata) return 'Gemini CLI'
+  // Hermes：token_counts
+  if (o.token_counts || o.data?.token_counts) return 'Hermes'
+  // Claude Code：message.usage（Anthropic 结构）
+  if (o.message && (o.message.usage || o.message.model)) {
+    const m = String(o.message.model || model || '').toLowerCase()
+    if (m.includes('claude') || o.message.usage?.cache_read_input_tokens !== undefined || o.message.usage?.cache_creation_input_tokens !== undefined) return 'Claude Code'
+  }
+  // DeepSeek Harness / 其他：data 里嵌 usage 的事件流
+  if (o.data && o.data.usage) return 'DeepSeek Harness'
+  // 直接 API 返回（response / usage）
+  if (o.response?.usage || o.object === 'chat.completion') return 'OpenAI API'
+  return '其他'
+}
+
+/** 平台标签配色 */
+export const PLATFORM_COLORS: Record<string, string> = {
+  'WorkBuddy': '#4f46e5', 'Claude Code': '#e0524d', 'Codex': '#10b981', 'Gemini CLI': '#0ea5e9',
+  'Hermes': '#9333ea', 'DeepSeek Harness': '#f59e0b', 'OpenAI API': '#14b8a6', '其他': '#94a3b8',
+}
+
 /**
  * 从一行日志里抽取 usage 对象。
  * 支持位置（按优先级）：
@@ -112,23 +141,33 @@ export function parseJSONLLine(line: string): UsageRecord | null {
   //    此时非缓存输入 = prompt_tokens - cache_read - cache_creation
   const promptRaw = pickInt(usage, ['input_tokens', 'prompt_tokens', 'inputTokens', 'promptTokens', 'input', 'input_tokens_count', 'promptTokenCount', 'n_input_tokens'])
     || pickInt(o?.usageMetadata, ['promptTokenCount'])
-  let cacheRead = pickInt(raw, ['cache_read_input_tokens', 'prompt_cache_hit_tokens', 'cacheHit', 'cacheHitTokens'])
-    || pickDeep(raw, ['prompt_tokens_details', 'cached_tokens'])
-    || pickInt(usage, ['cache_read_input_tokens', 'prompt_cache_hit_tokens', 'cacheHit'])
-    || pickDeep(usage, ['prompt_tokens_details', 'cached_tokens'])
+  const CR_KEYS = ['cache_read_input_tokens', 'prompt_cache_hit_tokens', 'input_cached_tokens', 'cached_input_tokens', 'cacheReadInputTokens', 'cacheRead', 'cacheHit', 'cacheHitTokens']
+  const CW_KEYS = ['cache_creation_input_tokens', 'prompt_cache_write_tokens', 'input_cache_creation_tokens', 'cacheCreationInputTokens', 'cacheWrite', 'cacheWriteTokens', 'cache_creation']
+  let cacheRead = pickInt(usage, CR_KEYS) || pickInt(raw, CR_KEYS)
+    || pickDeep(usage, ['prompt_tokens_details', 'cached_tokens']) || pickDeep(raw, ['prompt_tokens_details', 'cached_tokens'])
+    || pickDeep(usage, ['input_tokens_details', 'cached_tokens']) || pickDeep(raw, ['input_tokens_details', 'cached_tokens'])
+    || pickInt(usage, ['cachedTokens']) || pickInt(raw, ['cachedTokens'])
   // OpenAI usage.inputTokensDetails 是数组：[{cached_tokens:n}]
   if (!cacheRead && Array.isArray(usage.inputTokensDetails)) {
     cacheRead = usage.inputTokensDetails.reduce((s: number, d: any) => s + pickInt(d, ['cached_tokens', 'cache_tokens']), 0)
   }
-  let cacheWrite = pickInt(raw, ['cache_creation_input_tokens', 'prompt_cache_write_tokens', 'cacheWrite', 'cacheWriteTokens'])
-    || pickInt(usage, ['cache_creation_input_tokens', 'prompt_cache_write_tokens', 'cacheWrite'])
+  let cacheWrite = pickInt(usage, CW_KEYS) || pickInt(raw, CW_KEYS)
 
-  // 判断是否含缓存：只要出现任一缓存字段，就认为 promptRaw 是「含缓存的总输入」
+  // 厂商口径区分（关键）：
+  //  Anthropic 原生（出现 cache_read_input_tokens / cache_creation_input_tokens）时，input_tokens 是「未含缓存的输入」，
+  //  不能再减缓存，否则把未缓存输入算成 0。
+  //  OpenAI/WorkBuddy 的 prompt_tokens 常为「含缓存的总输入」，此时才用 prompt_tokens - 缓存。
+  // OpenAI 系（prompt_tokens / input_cached_tokens / prompt_cache_hit_tokens）：input 字段为含缓存的总输入 → 减缓存
+  // Anthropic 系（cache_read_input_tokens / cache_creation_input_tokens）：input_tokens 为未含缓存输入 → 不减
+  const inObj = usage, rawObj = raw
+  const anthropicStyle = 'cache_read_input_tokens' in inObj || 'cache_creation_input_tokens' in inObj
+    || 'cache_read_input_tokens' in rawObj || 'cache_creation_input_tokens' in rawObj
+  const openaiCachedStyle = 'prompt_cache_hit_tokens' in inObj || 'input_cached_tokens' in inObj || 'cached_input_tokens' in inObj
+    || 'prompt_cache_hit_tokens' in rawObj || 'input_cached_tokens' in rawObj
+  const promptStyleTotal = 'prompt_tokens' in inObj || 'prompt_tokens' in rawObj
   const hasCacheSplit = cacheRead > 0 || cacheWrite > 0
-    || pickInt(raw, ['prompt_cache_hit_tokens']) > 0
-    || pickInt(raw, ['prompt_cache_miss_tokens']) > 0
   let input = promptRaw
-  if (hasCacheSplit && input >= cacheRead + cacheWrite) {
+  if (!anthropicStyle && (promptStyleTotal || openaiCachedStyle) && hasCacheSplit && input >= cacheRead + cacheWrite) {
     input = input - cacheRead - cacheWrite
   }
 
@@ -204,6 +243,7 @@ export function parseJSONLLine(line: string): UsageRecord | null {
     session: session || undefined,
     tool,
     command,
+    platform: detectPlatform(o, model),
     source: 'log' as DataSource,
   }
 }
@@ -284,16 +324,33 @@ function splitCSVLine(line: string, delim: string): string[] {
 export function parseBillJSON(text: string): UsageRecord[] {
   let o: any
   try { o = JSON.parse(text) } catch { return [] }
-  let arr: any[] = Array.isArray(o) ? o
+  const rootArr: any[] = Array.isArray(o) ? o
     : (o.data || o.items || o.results || o.records || o.messages || o.sessions || o.conversations || o.turns || [])
-  if (!Array.isArray(arr)) {
+  if (!Array.isArray(rootArr) || !rootArr.length) {
     // 单个 usage 对象
     const single = parseJSONLLine(text)
     return single ? [single] : []
   }
+  // 展开嵌套：OpenAI Usage API 为 data:[{start_time,end_time,results:[...]}] 桶结构
+  const rows: Array<{ row: any; ts?: number }> = []
+  for (const item of rootArr) {
+    if (item && typeof item === 'object' && Array.isArray(item.results)) {
+      const bucketTs = item.start_time ?? item.ts ?? item.startTime
+      for (const r of item.results) rows.push({ row: r, ts: bucketTs })
+    } else {
+      rows.push({ row: item })
+    }
+  }
   const out: UsageRecord[] = []
-  for (const row of arr) {
-    const r = parseJSONLLine(JSON.stringify(row))
+  for (const { row, ts } of rows) {
+    if (!row || typeof row !== 'object') continue
+    const merged: any = { ...row }
+    // 继承桶的时间与模型（若子项没有）
+    if (ts !== undefined && ts !== null && !merged.timestamp) {
+      merged.timestamp = typeof ts === 'number' && ts < 1e12 ? ts * 1000 : ts // Unix 秒转毫秒
+    }
+    if (!merged.model && (rootArr as any)._model) merged.model = (rootArr as any)._model
+    const r = parseJSONLLine(JSON.stringify(merged))
     if (r) { r.source = 'bill'; out.push(r) }
   }
   return out
@@ -337,7 +394,7 @@ export function parseCodexRollout(text: string): UsageRecord[] {
     out.push({
       id: uid(), model: curModel, vendor: inferVendor(curModel),
       input, output: dOut, cacheRead: dCache, cacheWrite: 0, reasoning: 0,
-      ts: parseTime(o.timestamp), session: String(payload.session_id || o.session_id || ''),
+      ts: parseTime(o.timestamp), session: String(payload.session_id || o.session_id || ''), platform: 'Codex',
       source: 'log',
     })
   }
