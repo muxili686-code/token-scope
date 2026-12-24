@@ -493,6 +493,11 @@ export function PlatformOverview({ records, costOf, platformFilter, onTogglePlat
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <span className="text-xs muted">多 Agent 数据已合并统计 · 点下方平台可只看该平台</span>
+        {rows.some(r => r.name === '豆包工作') && (
+          <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-700" title="按官方折算 1 点≈¥0.06，再依对应模型单价反推 token（缓存:输入:输出 7:2:1 结构），为估算值">
+            豆包工作用量按消耗点数换算估算，仅供参考
+          </span>
+        )}
         {platformFilter.length > 0 && (
           <button className="btn btn-sm text-indigo-600" onClick={onClearPlatforms}>合并全部平台</button>
         )}
