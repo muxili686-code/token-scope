@@ -37,7 +37,7 @@ a { color: var(--accent); }
 }
 .card-pad { padding: 18px 20px; }
 
-.kpi-num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.kpi-num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
