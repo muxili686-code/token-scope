@@ -361,43 +361,64 @@ export function parseBillJSON(text: string): UsageRecord[] {
  * 行格式：{"timestamp", "type":"event_msg", "payload":{"type":"token_count","info":{...}}}
  * 模型名从最近的 turn_context.payload.model 继承。
  */
-export function parseCodexRollout(text: string): UsageRecord[] {
+function createCodexAccumulator() {
   const out: UsageRecord[] = []
   let curModel = '未知模型'
-  let lastIn = 0, lastOut = 0, lastCache = 0
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue
+  let curSession = ''
+  let lastIn = 0, lastOut = 0, lastCache = 0, lastCw = 0
+  function push(line: string) {
+    if (!line || !line.trim()) return
+    // 预筛：只有模型/会话头与 token_count 事件行需要解析，跳过海量无关大行（大 rollout 提速关键）
+    if (!line.includes('token_count') && !line.includes('turn_context') && !line.includes('session_meta')) return
     let o: any
-    try { o = JSON.parse(line) } catch { continue }
+    try { o = JSON.parse(line) } catch { return }
     const payload = o.payload || {}
-    // 记录当前模型
     if (o.type === 'turn_context' && payload.model) curModel = String(payload.model)
-    if (o.type === 'session_meta' && payload.model_provider) {
-      // 保留 provider 名，仅在没有更具体模型名时兜底
-      if (curModel === '未知模型') curModel = String(payload.model_provider)
+    if (o.type === 'session_meta') {
+      if (!curSession && payload.session_id) curSession = String(payload.session_id)
+      if (payload.model_provider && curModel === '未知模型') curModel = String(payload.model_provider)
     }
-    // token_count 事件：累计值差分
     const info = o.type === 'event_msg' && payload.type === 'token_count' ? payload.info : null
-    if (!info) continue
+    if (!info) return
     const usage = info.total_token_usage || info.last_token_usage || info
     const curIn = pickInt(usage, ['input_tokens', 'prompt_tokens'])
     const curOut = pickInt(usage, ['output_tokens', 'completion_tokens'])
     const curCache = pickInt(usage, ['cached_input_tokens'])
       + pickDeep(usage, ['input_tokens_details', 'cached_tokens'])
+    const curCw = pickInt(usage, ['cache_write_input_tokens', 'cache_creation_input_tokens'])
     const dIn = Math.max(0, curIn - lastIn)
     const dOut = Math.max(0, curOut - lastOut)
     const dCache = Math.max(0, curCache - lastCache)
-    lastIn = curIn; lastOut = curOut; lastCache = curCache
-    if (dIn + dOut + dCache === 0) continue
-    // 输入含缓存：非缓存输入 = 差分输入 - 差分缓存
-    const input = Math.max(0, dIn - dCache)
+    const dCw = Math.max(0, curCw - lastCw)
+    lastIn = curIn; lastOut = curOut; lastCache = curCache; lastCw = curCw
+    if (dIn + dOut + dCache + dCw === 0) return
+    const input = Math.max(0, dIn - dCache - dCw)
     out.push({
       id: uid(), model: curModel, vendor: inferVendor(curModel),
-      input, output: dOut, cacheRead: dCache, cacheWrite: 0, reasoning: 0,
-      ts: parseTime(o.timestamp), session: String(payload.session_id || o.session_id || ''), platform: 'Codex',
+      input, output: dOut, cacheRead: dCache, cacheWrite: dCw, reasoning: 0,
+      ts: parseTime(o.timestamp), session: String(payload.session_id || o.session_id || curSession || ''), platform: 'Codex',
       source: 'log',
     })
   }
+  return { push, result: () => out }
+}
+
+/** 同步遍历（数组 / split 结果） */
+export function parseCodexRolloutLines(lines: Iterable<string>): UsageRecord[] {
+  const acc = createCodexAccumulator()
+  for (const line of lines) acc.push(line)
+  return acc.result()
+}
+
+/** 异步遍历（流式逐行读取大文件） */
+export async function parseCodexRolloutLinesAsync(lines: AsyncIterable<string> | Iterable<string>): Promise<UsageRecord[]> {
+  const acc = createCodexAccumulator()
+  for await (const line of lines as any) acc.push(line)
+  return acc.result()
+}
+
+export function parseCodexRollout(text: string): UsageRecord[] {
+  const out = parseCodexRolloutLines(text.split(/\r?\n/))
   if (out.length) attachSessionTitles(out, extractSessionTitles(text))
   return out
 }
