@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, useEffect } from 'react'
 import {
-  UploadCloud, FolderOpen, Loader2, CheckCircle2, X, Trash2,
+  UploadCloud, FolderOpen, FileText, Loader2, CheckCircle2, X, Trash2,
   Coins, Zap, Activity, MessageSquare, Repeat, Percent, ArrowRight,
   Info, AlertTriangle, ShieldCheck, ChevronRight, FlaskConical, Sparkles, RefreshCw, Database,
 } from 'lucide-react'
@@ -47,6 +47,7 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   const [grabResult, setGrabResult] = useState<{ name: string; files: number; records: number; hint?: string } | null>(null)
   // 扫描到的文件列表，等用户勾选确认后再导入
   const [pending, setPending] = useState<{ agent: string; items: Array<{ file: File; path: string }>; selected: Set<number> } | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const dirRef = useRef<HTMLInputElement>(null)
 
   // 载入已授权的 Agent 目录
@@ -268,11 +269,13 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
             <h2 className="text-base font-bold flex items-center gap-2"><FolderOpen size={18} className="text-indigo-600" /> 选择用量日志，自动识别模型与成本</h2>
-            <p className="muted text-xs mt-1">本地解析不上传，自动识别模型与用量，按官方单价计费。</p>
+            <p className="muted text-xs mt-1">自动识别模型与用量，按官方单价计费。</p>
           </div>
           {records.length > 0 && <button className="btn btn-ghost btn-sm shrink-0" onClick={clearAll}><Trash2 size={13} /> 清空</button>}
         </div>
 
+        <input ref={fileRef} type="file" multiple accept=".jsonl,.ndjson,.json,.csv,.tsv,.log,.txt,.zstd,.db,.sqlite,.vscdb" className="hidden"
+          onChange={e => { if (e.target.files) handleFiles(e.target.files); e.target.value = '' }} />
         <input ref={dirRef} type="file" {...{ webkitdirectory: '', directory: '' } as any} multiple className="hidden"
           onChange={e => { if (e.target.files) handleFiles(e.target.files); e.target.value = '' }} />
 
@@ -282,24 +285,39 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
           onDrop={e => { e.preventDefault(); setDragging(false); handleFiles(e.dataTransfer.files) }}>
           {parsing ? <Loader2 size={28} className="mx-auto mb-2 text-indigo-500 animate-spin" />
                     : <UploadCloud size={28} className="mx-auto mb-2 text-indigo-500" />}
-          <div className="font-semibold text-sm mb-1">{parsing ? '正在解析…' : '拖拽日志文件 / 整个日志目录到这里'}</div>
-          <div className="text-[11px] faint mb-3">可一次拖入多个 · 自动识别模型与用量 · 完成后自动打开看板</div>
+          <div className="font-semibold text-sm mb-1">{parsing ? '正在解析…' : '拖拽日志文件 / 日志目录到这里'}</div>
+          <div className="text-[11px] faint mb-3">自动识别模型与用量 · 多平台数据自动合并 · 完成后打开看板</div>
+
+          {/* 主操作：三个入口并排 */}
           <div className="flex items-center justify-center gap-2 flex-wrap">
-            <button className="btn btn-sm" style={{ background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' }} disabled={parsing}
+            <button className="btn btn-primary btn-sm" disabled={parsing} onClick={() => fileRef.current?.click()}>
+              <FileText size={14} /> 选择文件
+            </button>
+            <button className="btn btn-sm" disabled={parsing} onClick={() => dirRef.current?.click()}>
+              <FolderOpen size={14} /> 选择目录
+            </button>
+            <button className="btn btn-sm" onClick={() => setShowPaste(v => !v)}>
+              {showPaste ? '收起文本' : '粘贴文本'}
+            </button>
+            {/* 路径指引放按钮旁，不用往下翻 */}
+            <span className="text-[11px] faint inline-flex items-center gap-1 ml-1" title="常见日志位置：WorkBuddy 在用户目录 .workbuddy/projects，Claude Code 在 .claude/projects">
+              <Info size={12} className="text-slate-400" />
+              不知道日志在哪？点下方「一键抓取」选工具自动定位
+            </span>
+          </div>
+
+          {/* 辅助入口：绑定目录、账单、演示 */}
+          <div className="flex items-center justify-center gap-2 flex-wrap mt-2.5 pt-2.5 border-t border-dashed border-slate-200">
+            <span className="text-[10px] faint mr-1">辅助入口</span>
+            <button className="btn btn-ghost btn-sm text-indigo-600" disabled={parsing}
               onClick={() => setShowAutoGrab(v => !v)}>
-              <Sparkles size={14} /> 一键抓取
-            </button>
-            <button className="btn btn-primary btn-sm" disabled={parsing} onClick={() => dirRef.current?.click()}>
-              <FolderOpen size={14} /> 选择日志目录
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowPaste(v => !v)}>
-              {showPaste ? '收起' : '粘贴文本'}
+              <Sparkles size={13} /> 一键抓取 / 绑定常用目录
             </button>
             <button className="btn btn-ghost btn-sm" onClick={() => setShowBilling(v => !v)}>
-              {showBilling ? '收起' : 'API 导入'}
+              <Database size={13} /> {showBilling ? '收起账单指南' : '账单 / API 导入'}
             </button>
             <button className="btn btn-ghost btn-sm" onClick={loadDemo}>
-              <FlaskConical size={14} /> 演示数据
+              <FlaskConical size={13} /> 演示数据
             </button>
           </div>
         </div>
@@ -312,7 +330,7 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
               <button className="btn btn-ghost btn-sm ml-auto !px-2" onClick={() => setShowAutoGrab(false)}><X size={13} /></button>
             </div>
             <p className="text-[11px] muted mb-3">
-              选择你用的工具 → 在弹窗里打开它的日志文件夹 → 以后点一下就自动重新抓取，不用再找文件。所有操作在本机完成，不上传。
+              选择你用的工具 → 选中它的日志文件夹 → 以后点一下就自动重扫，不用再找文件。
             </p>
             {!dirApiSupported() && (
               <p className="text-[11px] text-amber-600 mb-2">当前浏览器不支持“记住文件夹”，点下方工具后会打开选文件窗口，每次需手动选一次目录。</p>
