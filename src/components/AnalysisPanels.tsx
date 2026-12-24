@@ -464,3 +464,115 @@ export function ContextBreakdown({ records }: { records: UsageRecord[] }) {
     </div>
   )
 }
+
+// ============ 跨平台合并总览 ============
+export function PlatformOverview({ records, costOf, platformFilter, onTogglePlatform, onClearPlatforms }: {
+  records: UsageRecord[]
+  costOf: (r: UsageRecord) => number
+  platformFilter: string[]
+  onTogglePlatform: (p: string) => void
+  onClearPlatforms: () => void
+}) {
+  const rows = useMemo(() => {
+    const map = new Map<string, { name: string; tokens: number; cost: number; req: number; models: Set<string>; sessions: Set<string> }>()
+    for (const r of records) {
+      const p = r.platform || '其他'
+      const cur = map.get(p) || { name: p, tokens: 0, cost: 0, req: 0, models: new Set<string>(), sessions: new Set<string>() }
+      cur.tokens += r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning
+      cur.cost += Math.max(0, costOf(r)); cur.req++
+      cur.models.add(r.model); if (r.session) cur.sessions.add(r.session)
+      map.set(p, cur)
+    }
+    const totalTok = [...map.values()].reduce((s, r) => s + r.tokens, 0) || 1
+    return [...map.values()].map(r => ({ ...r, modelCount: r.models.size, sessionCount: r.sessions.size, share: r.tokens / totalTok }))
+      .sort((a, b) => b.tokens - a.tokens)
+  }, [records, costOf])
+  if (!rows.length) return <div className="text-center text-xs faint py-6">暂无平台数据</div>
+  const only = platformFilter.length === 1 && rows.length > 1 ? rows.filter(r => r.name === platformFilter[0]) : rows
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <span className="text-xs muted">多 Agent 数据已合并统计 · 点下方平台可只看该平台</span>
+        {platformFilter.length > 0 && (
+          <button className="btn btn-sm text-indigo-600" onClick={onClearPlatforms}>合并全部平台</button>
+        )}
+      </div>
+      <div className="flex h-4 rounded-full overflow-hidden mb-3">
+        {rows.map(r => <div key={r.name} style={{ width: `${r.share * 100}%`, background: stableColor('plat:' + r.name) }} title={`${r.name} ${(r.share * 100).toFixed(1)}%`} />)}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+        {rows.map(r => {
+          const active = platformFilter.length === 0 || platformFilter.includes(r.name)
+          return (
+            <button key={r.name} onClick={() => onTogglePlatform(r.name)}
+              className={'text-left p-3 rounded-xl border transition ' + (active ? 'border-indigo-200 bg-indigo-50/50' : 'border-slate-200 bg-white opacity-60 hover:opacity-100')}>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: stableColor('plat:' + r.name) }} />
+                <span className="font-bold text-sm flex-1 truncate">{r.name}</span>
+                <span className="text-xs font-semibold kpi-num">{(r.share * 100).toFixed(1)}%</span>
+              </div>
+              <div className="flex items-baseline gap-3 mt-1">
+                <span className="font-bold text-lg kpi-num whitespace-nowrap">{fmtCompact(r.tokens)}</span>
+                <span className="text-xs muted whitespace-nowrap">¥{r.cost.toFixed(2)}</span>
+              </div>
+              <div className="text-[10px] faint mt-1">{fmtInt(r.req)} 次请求 · {r.modelCount} 个模型 · {r.sessionCount} 个会话</div>
+            </button>
+          )
+        })}
+      </div>
+      {platformFilter.length > 0 && (
+        <p className="text-[10px] faint mt-2">当前筛选平台合计：{fmtCompact(only.reduce((s, r) => s + r.tokens, 0))} tok · ¥{only.reduce((s, r) => s + r.cost, 0).toFixed(2)}</p>
+      )}
+    </div>
+  )
+}
+
+// ============ 模型成本对比 ============
+export function ModelCostCompare({ records, prices, rate, currentCost }: {
+  records: UsageRecord[]
+  prices: Record<string, import('../types').Price>
+  rate: number
+  currentCost: number
+}) {
+  const rows = useMemo(() => {
+    const sum = (k: 'input' | 'output' | 'cacheRead' | 'cacheWrite') => records.reduce((s, r) => s + (r[k] || 0), 0)
+    const base = { input: sum('input'), output: sum('output'), cacheRead: sum('cacheRead'), cacheWrite: sum('cacheWrite') }
+    // 挑各厂商代表模型（价格表里有的优先）
+    const preferred = ['gpt-6.2-astra', 'gpt-6.2-sol', 'claude-opus-5.5', 'claude-sonnet-5.5', 'gemini-4-neon', 'gemini-4-hydrogen', 'deepseek-v4.1-flash', 'glm-5.4', 'kimi-k3', 'qwen4-max', 'minimax-m4', 'hy4-flash']
+    const toC = (v: number, c: 'USD' | 'CNY') => c === 'USD' ? v * rate : v
+    const list = preferred.filter(k => prices[k]).map(k => {
+      const p = prices[k]
+      const i = toC(p.input, p.currency), o = toC(p.output, p.currency), cr = toC(p.cacheRead, p.currency)
+      const cost = (base.input / 1e6) * i + (base.output / 1e6) * o + (base.cacheRead / 1e6) * cr + (base.cacheWrite / 1e6) * i
+      return { key: k, i, o, cost }
+    }).sort((a, b) => a.cost - b.cost)
+    return { list, base }
+  }, [records, prices, rate])
+  if (!records.length || !rows.list.length) return null
+  return (
+    <div className="overflow-x-auto">
+      <p className="text-[11px] muted mb-2">
+        同样这批用量（输入 {fmtCompact(rows.base.input)}、输出 {fmtCompact(rows.base.output)}、缓存 {fmtCompact(rows.base.cacheRead)}），当前实际花 <b>¥{currentCost.toFixed(2)}</b>。换用下面模型大约要花：
+      </p>
+      <table className="dt w-full">
+        <thead><tr><th className="text-left">换成模型</th><th>输入 ¥/M</th><th>输出 ¥/M</th><th>估算费用</th><th>与当前对比</th></tr></thead>
+        <tbody>
+          {rows.list.map(c => {
+            const diff = c.cost - currentCost
+            return (
+              <tr key={c.key}>
+                <td className="text-left font-semibold">{c.key}</td>
+                <td className="mono">{c.i.toFixed(2)}</td>
+                <td className="mono">{c.o.toFixed(2)}</td>
+                <td className="font-bold mono">¥{c.cost.toFixed(2)}</td>
+                <td className={'mono font-semibold ' + (diff < 0 ? 'text-emerald-600' : diff > 0 ? 'text-red-500' : 'text-slate-500')}>
+                  {diff === 0 ? '—' : (diff < 0 ? '省 ¥' : '+¥') + Math.abs(diff).toFixed(2)}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
