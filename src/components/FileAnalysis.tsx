@@ -15,7 +15,7 @@ import BillingGuide from './BillingGuide'
 import BatchHistory from './BatchHistory'
 import type { ImportBatch, AgentHandle } from '../lib/storage'
 import { saveAgentHandle, loadAgentHandles, deleteAgentHandle } from '../lib/storage'
-import { supported as dirApiSupported, pickDirectory, hasPermission, requestPermission, scanDirectory } from '../lib/dirScan'
+import { supported as dirApiSupported, pickDirectory, hasPermission, requestPermission, scanDirectory, copyLogsToBackup } from '../lib/dirScan'
 import { parseLargeTextFile } from '../lib/streamParse'
 
 interface Props {
@@ -48,6 +48,7 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   const [grabResult, setGrabResult] = useState<{ name: string; files: number; records: number; hint?: string } | null>(null)
   // 扫描到的文件列表，等用户勾选确认后再导入
   const [pending, setPending] = useState<{ agent: string; items: Array<{ file: File; path: string }>; selected: Set<number> } | null>(null)
+  const [backupBusy, setBackupBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const dirRef = useRef<HTMLInputElement>(null)
 
@@ -148,6 +149,40 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
       () => onToast('路径已复制，粘贴到文件夹窗口顶部地址栏即可直达'),
       () => onToast('复制失败，请手动记下路径：' + text)
     )
+  }
+
+  const BACKUP_ID = '豆包工作备份目录'
+
+  /** 选择一个长久保存的备份目录并记住（需要读写授权） */
+  async function chooseBackupDir() {
+    if (!dirApiSupported()) { onToast('当前浏览器不支持记住备份目录'); return }
+    const h = await pickDirectory('readwrite')
+    if (!h) return
+    const rec: AgentHandle = { id: BACKUP_ID, name: BACKUP_ID, handle: h, savedAt: Date.now() }
+    await saveAgentHandle(rec)
+    setSavedHandles(prev => [...prev.filter(x => x.id !== BACKUP_ID), rec])
+    onToast('备份目录已记住，点「备份当前日志」即可保存豆包工作用量')
+  }
+
+  /** 把豆包工作当前日志复制到备份目录（同名覆盖，保留追加后的最新内容） */
+  async function backupDoubaoLogs() {
+    const src = savedHandles.find(h => h.name === '豆包工作')
+    const dst = savedHandles.find(h => h.id === BACKUP_ID)
+    if (!src) { onToast('请先在工具列表里绑定「豆包工作」的日志目录'); return }
+    if (!dst) { onToast('请先点「选择备份目录」'); return }
+    setBackupBusy(true)
+    try {
+      let okSrc = await hasPermission(src.handle, 'read')
+      if (!okSrc) okSrc = await requestPermission(src.handle, 'read')
+      let okDst = await hasPermission(dst.handle, 'readwrite')
+      if (!okDst) okDst = await requestPermission(dst.handle, 'readwrite')
+      if (!okSrc || !okDst) { onToast('目录授权已失效，请重新绑定'); return }
+      const res = await copyLogsToBackup(src.handle, dst.handle, /^saman_frontend_.*\.log$/)
+      if (res.count) onToast(`已备份 ${res.count} 个日志文件，导入「豆包工作备份目录」即可累积历史`)
+      else onToast('源目录里暂未找到 saman_frontend_*.log 用量日志')
+    } catch (e: any) {
+      onToast('备份失败：' + (e?.message || '未知错误'))
+    } finally { setBackupBusy(false) }
   }
 
   function loadDemo() {
@@ -427,6 +462,29 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
             <div className="mt-2 p-2 rounded-lg bg-indigo-50/70 text-[10px] text-slate-600 leading-relaxed">
               <b>找不到文件夹？</b> 点右侧「复制路径」→ 在下面选文件夹的窗口里，把路径粘贴到<b>顶部地址栏</b>回车即可直达（AppData 是隐藏目录，直接翻很难找到）。例如 WorkBuddy 在 <code className="mono bg-white px-1 rounded">C:\Users\你的用户名\.workbuddy\projects</code>，豆包工作在 <code className="mono bg-white px-1 rounded">C:\Users\你的用户名\AppData\Local\DoubaoWork\User Data\sdk_storage\log</code>。也可以直接把日志文件拖进上方拖拽区。
             </div>
+            {/* 豆包工作专属：日志只留数日，引导备份到长久目录以累积历史 */}
+            {dirApiSupported() && (
+              <div className="mt-3 p-2.5 rounded-lg border border-amber-200 bg-amber-50/60">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 mb-1">
+                  <Database size={13} /> 豆包工作 · 日志备份（累积历史用量）
+                </div>
+                <p className="text-[10px] text-amber-800 leading-relaxed mb-2">
+                  豆包工作只保留最近几天的用量日志，旧日志会被自动清理。建议选一个固定目录备份，之后点「备份当前日志」把新日志存进去；导入时点上方「{BACKUP_ID}」即可把所有备份一起统计，不会重复计数。
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button className="btn btn-sm !py-1 !text-[11px]" disabled={backupBusy} onClick={chooseBackupDir}>
+                    <FolderOpen size={12} /> {savedHandles.some(h => h.id === BACKUP_ID) ? '更换备份目录' : '选择备份目录'}
+                  </button>
+                  <button className="btn btn-sm btn-primary !py-1 !text-[11px]" disabled={backupBusy || !savedHandles.some(h => h.id === BACKUP_ID)}
+                    onClick={backupDoubaoLogs}>
+                    {backupBusy ? <Loader2 size={12} className="animate-spin" /> : <Database size={12} />} 备份当前日志
+                  </button>
+                  {savedHandles.some(h => h.id === BACKUP_ID) && (
+                    <span className="text-[10px] text-emerald-700">✓ 备份目录已记住，可在上方「已记住的目录」中导入</span>
+                  )}
+                </div>
+              </div>
+            )}
             <p className="text-[10px] faint mt-2 flex items-center gap-1"><Info size={11} /> 需先在本地安装并使用过该工具、产生过用量日志；豆包工作已可直接读取，其余云端 App（ChatGPT 网页版等）请走「API 导入」或账单导出。</p>
           </div>
         )}
