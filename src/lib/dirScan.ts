@@ -5,9 +5,9 @@
  */
 
 // 真正的用量日志/账单扩展名（txt 基本是工具渲染结果，不作为用量日志）
-const LOG_EXT = /\.(jsonl|csv|zstd|zst|db|sqlite|vscdb|ndjson)$/i
+const LOG_EXT = /\.(jsonl|csv|zstd|zst|db|sqlite|vscdb|ndjson|log)$/i
 // 明确排除的噪音文件：工具调用渲染结果、回滚快照、图片等
-const SKIP_FILE = /(^chatcmpl-|-render\.txt$|\.file-rollback\.|\.meta\.)/i
+const SKIP_FILE = /(^chatcmpl-|-render\.txt$|\.file-rollback\.|\.meta\.|saman_repair_)/i
 // 扫描时跳过的常见噪音目录，避免遍历 node_modules 等拖慢速度
 const SKIP_DIRS = /^(node_modules|\.git|dist|build|\.cache|__pycache__|venv|\.venv|tool-results|subagents)$/i
 // 单个文件超过 30MB 跳过（避免超大日志撑爆浏览器内存）
