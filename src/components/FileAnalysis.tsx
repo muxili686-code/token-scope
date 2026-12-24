@@ -134,7 +134,12 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
 
   /** 把 ~/.workbuddy/projects 转成可粘贴到文件夹地址栏的 Windows 路径提示 */
   function pathHint(p: string): string {
-    return p.replace(/（.*$/, '').replace(/^~\//, 'C:\\Users\\你的用户名\\').replace(/\//g, '\\')
+    let s = p.replace(/（.*$/, '').trim()
+    // ~/ 开头或 AppData 等相对路径，都补上用户主目录，保证复制到地址栏可直接打开
+    if (s.startsWith('~/') || /^(AppData|Documents|Desktop|Downloads)\//i.test(s)) {
+      s = 'C:\\Users\\你的用户名\\' + s.replace(/^~\//, '')
+    }
+    return s.replace(/\//g, '\\')
   }
 
   function copyPath(p: string) {
@@ -410,7 +415,7 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
               {CODING_AGENTS.filter(a => a.support === 'direct').map(a => (
                 <div key={a.name} className="flex items-center rounded-lg bg-white border hover:border-indigo-300 transition">
                   <button className="flex-1 min-w-0 flex items-center gap-2 text-left px-2.5 py-2 text-xs"
-                    disabled={!!grabbing || parsing} onClick={() => bindAgent(a)}>
+                    disabled={!!grabbing || parsing} onClick={() => bindAgent(a)} title={'目录：' + pathHint(a.path)}>
                     <Database size={13} className="text-emerald-600 shrink-0" />
                     <span className="flex-1 truncate font-medium">{a.name}</span>
                   </button>
@@ -420,9 +425,9 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
               ))}
             </div>
             <div className="mt-2 p-2 rounded-lg bg-indigo-50/70 text-[10px] text-slate-600 leading-relaxed">
-              <b>找不到文件夹？</b> 点右侧「复制路径」→ 在下面选文件夹的窗口里，把路径粘贴到<b>顶部地址栏</b>回车即可直达。例如 WorkBuddy 的日志在 <code className="mono bg-white px-1 rounded">C:\Users\你的用户名\.workbuddy\projects</code>（把"你的用户名"换成自己的）。
+              <b>找不到文件夹？</b> 点右侧「复制路径」→ 在下面选文件夹的窗口里，把路径粘贴到<b>顶部地址栏</b>回车即可直达（AppData 是隐藏目录，直接翻很难找到）。例如 WorkBuddy 在 <code className="mono bg-white px-1 rounded">C:\Users\你的用户名\.workbuddy\projects</code>，豆包工作在 <code className="mono bg-white px-1 rounded">C:\Users\你的用户名\AppData\Local\DoubaoWork\User Data\sdk_storage\log</code>。也可以直接把日志文件拖进上方拖拽区。
             </div>
-            <p className="text-[10px] faint mt-2 flex items-center gap-1"><Info size={11} /> 需先在本地安装并使用过该工具、产生过用量日志；云端 App（ChatGPT/豆包等）请走「API 导入」或导出账单。</p>
+            <p className="text-[10px] faint mt-2 flex items-center gap-1"><Info size={11} /> 需先在本地安装并使用过该工具、产生过用量日志；豆包工作已可直接读取，其余云端 App（ChatGPT 网页版等）请走「API 导入」或账单导出。</p>
           </div>
         )}
 
