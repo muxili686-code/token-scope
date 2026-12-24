@@ -1,5 +1,6 @@
 import type { UsageRecord, DataSource } from '../types'
 import { extractSessionTitles, attachSessionTitles } from './sessionTitles'
+import { parseDoubaoWorkLog } from './doubaoWork'
 
 let seq = 0
 const uid = () => `r${Date.now().toString(36)}-${(seq++).toString(36)}`
@@ -48,6 +49,7 @@ export function detectPlatform(o: any, model?: string): string {
   if (!o || typeof o !== 'object') return '其他'
   // WorkBuddy / CodeBuddy：providerData 包装 + rawUsage
   if (o.providerData && (o.providerData.rawUsage || o.providerData.usage || o.providerData.agent)) return 'WorkBuddy'
+  if (o.platform) return String(o.platform)
   // OpenAI Codex：事件流带 payload / turn_context / token_count
   if (o.payload || o.type === 'turn_context' || o.type === 'token_count' || o.type === 'event_msg') return 'Codex'
   // Gemini CLI：usageMetadata
@@ -431,6 +433,8 @@ function looksLikeCodex(text: string): boolean {
 /** 根据文本自动选择解析器 */
 export function parseBillFile(name: string, text: string): UsageRecord[] {
   const lower = name.toLowerCase()
+  // 豆包工作前端日志（按点数换算估算 token，独立于精确 token 统计）
+  if (text.includes('commerce_usage_data_v1')) return parseDoubaoWorkLog(text)
   // Codex rollout（按内容特征或文件名）
   if (lower.includes('rollout') || looksLikeCodex(text)) {
     const c = parseCodexRollout(text)
