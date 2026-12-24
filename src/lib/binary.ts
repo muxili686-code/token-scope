@@ -2,7 +2,7 @@ import initSqlJs from 'sql.js'
 import * as fzstd from 'fzstd'
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type { UsageRecord } from '../types'
-import { parseJSONLLine } from './parsers'
+import { parseJSONL, parseJSONLLine } from './parsers'
 
 /** 判断二进制是否 zstd 帧（magic 0x28 B5 2F FD） */
 export function isZstd(buf: Uint8Array): boolean {
@@ -19,59 +19,32 @@ export function isSQLite(buf: Uint8Array): boolean {
 
 /**
  * 解压 zstd（支持多帧串联，如 DeepSeek Harness 的 session.jsonl.zstd）。
- * fzstd.decompress 遇到多帧时只解第一帧，这里逐个定位帧边界分别解压再拼接。
+ * fzstd.decompress 内部走流式解压器，会自动连续处理所有串联帧——
+ * 因此只需一次整体解压，不要再按 magic 手工分帧重复解压（否则后面的帧被重复累加）。
  */
 export function decompressZstd(buf: Uint8Array): string {
-  const MAGIC = [0x28, 0xb5, 0x2f, 0xfd]
-  const isMagic = (i: number) => MAGIC.every((b, j) => buf[i + j] === b)
-  const parts: string[] = []
-  let i = 0
-  while (i < buf.length && isMagic(i)) {
-    // 尝试从当前帧起点解压，fzstd 会消费完整的一帧
-    const slice = buf.subarray(i)
+  try {
+    const out = fzstd.decompress(buf)
+    return new TextDecoder().decode(out)
+  } catch {
+    // 兜底：流式 Decompress 逐块 push
     try {
-      const out = fzstd.decompress(slice)
-      parts.push(new TextDecoder().decode(out))
-      // 推算已消费长度：从 slice 里找到下一帧 magic 的位置
-      // fzstd 未提供 consumed，改用逐字节试探下一 magic
-      let next = -1
-      for (let k = i + 4; k < buf.length - 4; k++) {
-        if (isMagic(k)) { next = k; break }
-      }
-      if (next < 0) break
-      i = next
-    } catch {
-      // 整段解压失败，尝试单帧（首个 magic 之后到下一个 magic）
-      let next = -1
-      for (let k = i + 4; k < buf.length - 4; k++) {
-        if (isMagic(k)) { next = k; break }
-      }
-      const end = next < 0 ? buf.length : next
-      try {
-        const out = fzstd.decompress(buf.subarray(i, end))
-        parts.push(new TextDecoder().decode(out))
-      } catch { /* 跳过损坏帧 */ }
-      if (next < 0) break
-      i = next
-    }
+      const chunks: Uint8Array[] = []
+      const d = new fzstd.Decompress((chunk: Uint8Array) => { chunks.push(chunk) })
+      d.push(buf, true)
+      let total = 0; for (const c of chunks) total += c.length
+      const merged = new Uint8Array(total); let off = 0
+      for (const c of chunks) { merged.set(c, off); off += c.length }
+      return new TextDecoder().decode(merged)
+    } catch { return '' }
   }
-  if (!parts.length) {
-    // 兜底：整体当一帧
-    try { return new TextDecoder().decode(fzstd.decompress(buf)) } catch { return '' }
-  }
-  return parts.join('')
 }
 
 /** 解析 zstd 压缩的会话日志 */
 export function parseZstdLog(buf: Uint8Array): UsageRecord[] {
   const text = decompressZstd(buf)
   if (!text) return []
-  const out: UsageRecord[] = []
-  for (const line of text.split(/\r?\n/)) {
-    const r = parseJSONLLine(line)
-    if (r) out.push(r)
-  }
-  return out
+  return parseJSONL(text)
 }
 
 /**
