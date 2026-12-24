@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import {
-  Coins, Zap, Layers3, Percent, Info, RefreshCw, FolderOpen, CalendarRange, Download, FileSpreadsheet, Image as ImageIcon, Database, ChevronDown, Check, MessageSquare, Activity,
+  Coins, Zap, Layers3, Percent, Info, FolderOpen, CalendarRange, Download, FileSpreadsheet, Image as ImageIcon, Database, ChevronDown, Check, Sparkles, BarChart3, ChevronUp,
 } from 'lucide-react'
 import { exportAggsCSV, exportRecordsCSV, exportReportPNG } from '../lib/export'
 import type { UsageRecord, ModelAgg } from '../types'
 import type { ImportBatch } from '../lib/storage'
 import { fmtInt, fmtCompact, fmtMoney, fmtDateTime } from '../lib/format'
-import { matchPrice, blendedUnitPriceCNY } from '../lib/pricing'
-import { DailyCostChart, VendorPieChart, DailyTokenStack, TokenComposition, CostTreemap, ToolRanking, CommandRanking, TimeDistribution, AnnualHeatmap } from './Charts'
-import { WorkspaceDistribution, DailyHeatmap, RequestSizeDistribution, SessionTable, ContextBreakdown } from './AnalysisPanels'
+import { matchPrice, calcCost, toCNY, blendedUnitPriceCNY } from '../lib/pricing'
+import { DailyCostChart, VendorPieChart, DailyTokenStack, TokenComposition, CostTreemap, ToolRanking, CommandRanking, TimeDistribution, AnnualHeatmap, ModelCostRanking } from './Charts'
+import { WorkspaceDistribution, DailyHeatmap, RequestSizeDistribution, SessionTable, ContextBreakdown, PlatformOverview, ModelCostCompare } from './AnalysisPanels'
 
 interface Props {
   records: UsageRecord[]
@@ -38,7 +38,7 @@ function Kpi({ icon, label, value, sub, accent }: any) {
   )
 }
 
-export default function Dashboard({ records, aggs, batches, selectedIds, prices, rate, onSelectBatches, onGoSource }: Props) {
+export default function Dashboard({ records, batches, selectedIds, prices, rate, onSelectBatches, onGoSource }: Props) {
   const [range, setRange] = useState<Range>('all')
   const [customFrom, setCustomFrom] = useState('')
   const [customTo, setCustomTo] = useState('')
@@ -59,7 +59,18 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
     return ts.length ? Math.max(...ts) : 0
   }, [records])
 
-  const filtered = useMemo(() => {
+  // 平台筛选（跨平台合并：默认全部平台合并看）
+  const [platformFilter, setPlatformFilter] = useState<string[]>([])
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  function togglePlatform(p: string) {
+    setPlatformFilter(prev => {
+      const next = prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]
+      return next.length === 0 ? [] : next
+    })
+  }
+
+  // 时间筛选后的记录（未按平台筛）
+  const timeFiltered = useMemo(() => {
     if (range === 'all' || !anchor) return records
     if (range === 'custom') {
       const from = customFrom ? new Date(customFrom + 'T00:00:00').getTime() : 0
@@ -71,14 +82,21 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
     return records.filter(r => r.ts >= cutoff)
   }, [records, range, anchor, customFrom, customTo])
 
-  // 筛选后重算聚合与成本（按每条记录摊分）
+  // 再按平台筛选（跨平台合并可任意组合平台）
+  const filtered = useMemo(() => {
+    if (!platformFilter.length) return timeFiltered
+    return timeFiltered.filter(r => platformFilter.includes(r.platform || '其他'))
+  }, [timeFiltered, platformFilter])
+
+  // 逐条精确计费
+  const costOfAll = useMemo(() => (r: UsageRecord) => {
+    const { price } = matchPrice(r.model, prices)
+    return toCNY(calcCost(r, price), rate)
+  }, [prices, rate])
   const scoped = useMemo(() => {
-    const costByModel = new Map<string, number>()
-    for (const a of aggs) costByModel.set(a.model, a.records ? a.costCNY / a.records : 0)
-    const costOf = (r: UsageRecord) => costByModel.get(r.model) || 0
-    const totalCost = filtered.reduce((s, r) => s + costOf(r), 0)
-    return { costOf, totalCost }
-  }, [aggs, filtered])
+    const totalCost = filtered.reduce((s, r) => s + costOfAll(r), 0)
+    return { costOf: costOfAll, totalCost }
+  }, [costOfAll, filtered])
 
   const stats = useMemo(() => {
     const totalTokens = filtered.reduce((s, r) => s + r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning, 0)
@@ -87,6 +105,36 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
     const hitRate = cacheTotal > 0 ? cacheHit / cacheTotal : 0
     return { totalTokens, totalCost: scoped.totalCost, hitRate, cacheHit }
   }, [filtered, scoped])
+
+  // 复盘向洞察：缓存节省、价格覆盖率、成本异常
+  const insight = useMemo(() => {
+    let cacheSaved = 0, matchedTok = 0
+    for (const r of filtered) {
+      const { price, matched } = matchPrice(r.model, prices)
+      const pIn = price.currency === 'USD' ? price.input * rate : price.input
+      const pCr = price.currency === 'USD' ? price.cacheRead * rate : price.cacheRead
+      cacheSaved += Math.max(0, (r.cacheRead / 1e6) * (pIn - pCr))
+      const tok = r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning
+      if (matched) matchedTok += tok
+    }
+    const totalTokAll = filtered.reduce((s, r) => s + r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning, 0) || 1
+    const byDay = new Map<string, number>()
+    for (const r of filtered) {
+      const d = r.ts ? new Date(r.ts).toLocaleDateString('zh-CN') : ''
+      byDay.set(d, (byDay.get(d) || 0) + costOfAll(r))
+    }
+    const vals = [...byDay.values()]
+    let alert: string | undefined
+    if (vals.length >= 2) {
+      const avg = vals.reduce((s, v) => s + v, 0) / vals.length
+      let best: [string, number] | null = null
+      for (const [d, v] of byDay) if (!best || v > best[1]) best = [d, v]
+      if (best && avg > 0 && best[1] > avg * 2 && best[1] >= 1) {
+        alert = best[0] + ' 费用约 ¥' + best[1].toFixed(2) + '，约为日均（¥' + avg.toFixed(2) + '）的 ' + (best[1] / avg).toFixed(1) + ' 倍，建议重点查看当天会话。'
+      }
+    }
+    return { cacheSaved, coverage: matchedTok / totalTokAll, alert }
+  }, [filtered, prices, rate, costOfAll])
 
   const vendorCost = useMemo(() => {
     const map = new Map<string, number>()
@@ -132,27 +180,22 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
   }
 
   const ranges: Array<{ id: Range; label: string }> = [
-    { id: 'all', label: '全部' }, { id: '1', label: '1 天' }, { id: '3', label: '3 天' },
-    { id: '7', label: '近 7 天' }, { id: '30', label: '近 30 天' }, { id: 'custom', label: '自定义' },
+    { id: 'all', label: '全部' }, { id: '1', label: '近1天' }, { id: '3', label: '近3天' },
+    { id: '7', label: '近7天' }, { id: '30', label: '近30天' }, { id: 'custom', label: '自定义' },
   ]
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 工具栏：时间范围 + 重新接入 */}
-      <div className="card card-pad">
+      {/* 工具栏：分两行，避免手机端拥挤 */}
+      <div className="card card-pad flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn btn-sm flex items-center gap-1" onClick={onGoSource} title="返回数据接入重新选择文件">
-            <FolderOpen size={13} /> 重选文件
+          <button className="btn btn-sm flex items-center gap-1" onClick={onGoSource} title="返回数据接入">
+            <FolderOpen size={13} /> 接入/重扫
           </button>
-          <button className="btn btn-sm flex items-center gap-1" onClick={onGoSource} title="重新选择文件并导入">
-            <RefreshCw size={13} /> 重新扫描
-          </button>
-          <span className="w-px h-5 bg-slate-200 mx-1" />
-          {/* 数据源选择：可切换/组合历史批次 */}
           <div className="relative">
             <button className="btn btn-sm flex items-center gap-1.5" onClick={() => setSourceOpen(v => !v)}>
               <Database size={13} className="text-indigo-600" />
-              <span className="max-w-[160px] truncate">{sourceLabel}</span>
+              <span className="max-w-[130px] truncate">{sourceLabel}</span>
               <ChevronDown size={12} />
             </button>
             {sourceOpen && (
@@ -165,8 +208,8 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
                     <span className={'w-4 h-4 rounded border flex items-center justify-center ' + (selectedIds.length === 0 ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300')}>
                       {selectedIds.length === 0 && <Check size={11} />}
                     </span>
-                    全部数据
-                    <span className="ml-auto faint">{fmtInt(batches.reduce((s, b) => s + b.count, 0))} 条</span>
+                    全部批次合并
+                    <span className="ml-auto faint">{fmtInt(records.length)} 条</span>
                   </button>
                   <div className="h-px bg-slate-100 my-1" />
                   {batches.map(b => {
@@ -188,156 +231,96 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
               </>
             )}
           </div>
-          <CalendarRange size={15} className="text-slate-400" />
-          {ranges.map(r => (
-            <button key={r.id} onClick={() => setRange(r.id)}
-              className={'px-3 py-1.5 rounded-lg text-xs font-semibold transition ' +
-                (range === r.id ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100')}>
-              {r.label}
-            </button>
-          ))}
+          <span className="w-px h-5 bg-slate-200 mx-0.5 hidden sm:inline" />
+          <CalendarRange size={14} className="text-slate-400 shrink-0" />
+          <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">
+            {ranges.map(r => (
+              <button key={r.id} onClick={() => setRange(r.id)}
+                className={'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap shrink-0 ' +
+                  (range === r.id ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100')}>
+                {r.label}
+              </button>
+            ))}
+          </div>
           {range === 'custom' && (
-            <div className="flex items-center gap-1.5 ml-1">
-              <input type="date" className="input !w-36 !py-1 !text-xs" value={customFrom} onChange={e => setCustomFrom(e.target.value)} />
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <input type="date" className="input !w-32 !py-1 !text-xs" value={customFrom} onChange={e => setCustomFrom(e.target.value)} />
               <span className="text-xs faint">至</span>
-              <input type="date" className="input !w-36 !py-1 !text-xs" value={customTo} onChange={e => setCustomTo(e.target.value)} />
+              <input type="date" className="input !w-32 !py-1 !text-xs" value={customTo} onChange={e => setCustomTo(e.target.value)} />
             </div>
           )}
-          <span className="ml-auto text-[11px] faint hidden md:inline">
-            数据截至 {anchor ? fmtDateTime(anchor) : '—'} · 当前显示 {fmtInt(filtered.length)} / {fmtInt(records.length)} 条
+          <span className="ml-auto text-[11px] faint hidden lg:inline whitespace-nowrap">
+            截至 {anchor ? fmtDateTime(anchor) : '—'} · {fmtInt(filtered.length)}/{fmtInt(timeFiltered.length)} 条
           </span>
-          <span className="w-px h-5 bg-slate-200 mx-1" />
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 ml-auto lg:ml-0">
             <Download size={13} className="text-slate-400" />
             <button className="btn btn-sm !px-2" title="导出报告图片"
               onClick={() => exportReportPNG({
                 totalCost: stats.totalCost, totalTokens: stats.totalTokens,
                 requests: filtered.length, models: scopedAggs.length, hitRate: stats.hitRate,
                 aggs: scopedAggs,
-              })}><ImageIcon size={13} /> 报告图</button>
+              })}><ImageIcon size={13} /> 报告</button>
             <button className="btn btn-sm !px-2" title="导出逐模型明细 CSV"
-              onClick={() => exportAggsCSV(scopedAggs)}><FileSpreadsheet size={13} /> 模型CSV</button>
+              onClick={() => exportAggsCSV(scopedAggs)}><FileSpreadsheet size={13} /> 模型</button>
             <button className="btn btn-sm !px-2" title="导出逐条用量 CSV"
-              onClick={() => exportRecordsCSV(filtered)}><FileSpreadsheet size={13} /> 明细CSV</button>
+              onClick={() => exportRecordsCSV(filtered)}><FileSpreadsheet size={13} /> 明细</button>
           </div>
         </div>
       </div>
 
-      {/* KPI */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Kpi icon={<Coins size={18} />} accent="#4f46e5" label="总费用" value={fmtMoney(stats.totalCost)} sub="按官方单价计算" />
-        <Kpi icon={<Zap size={18} />} accent="#e0524d" label="总 Token" value={fmtCompact(stats.totalTokens)} sub={`${fmtInt(stats.totalTokens)} 枚`} />
+      {/* ============ 第一屏：KPI 概览 ============ */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        <Kpi icon={<Zap size={18} />} accent="#e0524d" label="总消耗" value={fmtCompact(stats.totalTokens)} sub={`${fmtInt(stats.totalTokens)} 枚`} />
+        <Kpi icon={<Coins size={18} />} accent="#4f46e5" label="预估费用" value={fmtMoney(stats.totalCost)} sub="分项单价精确计算" />
+        <Kpi icon={<Percent size={18} />} accent="#16a34a" label="缓存命中率" value={`${(stats.hitRate * 100).toFixed(1)}%`} sub={`命中 ${fmtCompact(stats.cacheHit)}`} />
         <Kpi icon={<Layers3 size={18} />} accent="#0ea5e9" label="请求 / 模型" value={`${fmtInt(filtered.length)} / ${scopedAggs.length}`} sub="条记录 / 个模型" />
-        <Kpi icon={<Percent size={18} />} accent="#16a34a" label="缓存命中率" value={`${(stats.hitRate * 100).toFixed(1)}%`} sub={`命中 ${fmtCompact(stats.cacheHit)} tok`} />
-        <Kpi icon={<MessageSquare size={18} />} accent="#8b5cf6" label="会话" value={fmtInt(new Set(filtered.filter(r => r.session).map(r => r.session)).size || (filtered.length ? 1 : 0))} sub="个独立会话" />
-        <Kpi icon={<Activity size={18} />} accent="#f59e0b" label="工具调用" value={fmtInt(filtered.filter(r => r.tool).length)} sub="次工具/命令调用" />
+        <Kpi icon={<Sparkles size={18} />} accent="#14b8a6" label="缓存已省" value={fmtMoney(insight.cacheSaved)} sub="较全价输入节省" />
+        <Kpi icon={<Percent size={18} />} accent="#8b5cf6" label="价格覆盖率" value={`${(insight.coverage * 100).toFixed(1)}%`} sub="明确单价用量占比" />
       </div>
 
-      {/* 年度活跃热力 */}
+      {/* 成本异常提醒 */}
+      {insight.alert && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+          <Info size={14} className="text-amber-600 shrink-0" />
+          <span><b>消耗异常提醒：</b>{insight.alert}</span>
+        </div>
+      )}
+
+      {/* ============ 跨平台合并（核心） ============ */}
       <div className="card card-pad">
         <div className="flex items-center justify-between mb-2">
-          <h3 className="font-bold text-sm">活跃热力图</h3>
-          <span className="tag">每日 Token 活跃度</span>
+          <h3 className="font-bold text-sm">跨平台合并视图</h3>
+          <span className="tag">多 Agent 一起看</span>
         </div>
-        <AnnualHeatmap records={filtered} />
+        <PlatformOverview records={timeFiltered} costOf={costOfAll} platformFilter={platformFilter}
+          onTogglePlatform={togglePlatform} onClearPlatforms={() => setPlatformFilter([])} />
       </div>
 
-      {/* 活跃分布 + 日分布 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <WorkspaceDistribution records={filtered} />
-        <DailyHeatmap records={filtered} />
-      </div>
-
-      {/* 单次请求大小分布 */}
-      <RequestSizeDistribution records={filtered} />
-
-      {/* 趋势 + 占比 */}
+      {/* ============ 第二屏：趋势与排行 ============ */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         <div className="card card-pad lg:col-span-2">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="font-bold text-sm">每日成本趋势</h3>
+            <h3 className="font-bold text-sm">每日消耗趋势</h3>
             <span className="tag">按天 · 人民币</span>
           </div>
           <DailyCostChart records={filtered} costOf={scoped.costOf} />
         </div>
         <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">厂商费用 / Token 占比</h3>
-          <VendorPieChart data={vendorCost} tokenData={vendorTokens} />
+          <h3 className="font-bold text-sm mb-3">模型费用排行</h3>
+          <ModelCostRanking records={filtered} costOf={scoped.costOf} />
         </div>
       </div>
 
-      {/* Token 构成 + 费用构成 Treemap */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-3">Token 构成</h3>
-          <TokenComposition records={filtered} />
-        </div>
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">费用构成</h3>
-          <CostTreemap records={filtered} costOf={scoped.costOf} />
-        </div>
-      </div>
-
-      {/* 工具调用排行 + 会话明细 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">工具 / 命令调用</h3>
-          <ToolRanking records={filtered} costOf={scoped.costOf} />
-        </div>
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">会话明细</h3>
-          <SessionTable records={filtered} costOf={scoped.costOf} />
-        </div>
-      </div>
-
-      {/* 耗时分布 + 上下文构成 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">耗时分布</h3>
-          <TimeDistribution records={filtered} />
-        </div>
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">上下文构成</h3>
-          <ContextBreakdown records={filtered} />
-        </div>
-      </div>
-
-      {/* 命令执行排行 + 工具调用排行（双维度） */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">命令执行排行</h3>
-          <CommandRanking records={filtered} />
-        </div>
-        <div className="card card-pad">
-          <h3 className="font-bold text-sm mb-2">单次最大请求</h3>
-          <div className="flex items-baseline gap-2 py-4">
-            <span className="font-bold kpi-num" style={{ fontSize: 30 }}>
-              {fmtCompact(Math.max(0, ...filtered.map(r => r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning)))}
-            </span>
-            <span className="text-xs faint">tokens</span>
-          </div>
-          <p className="text-[10px] faint">单次请求消耗的最大 token 数，用于评估上下文压力与单次成本上限。</p>
-        </div>
-      </div>
-
-      <div className="card card-pad">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="font-bold text-sm">每日 Token 用量（按厂商堆叠）</h3>
-          <span className="tag">token / 天</span>
-        </div>
-        <DailyTokenStack records={filtered} />
-      </div>
-
-      {/* 按模型明细 */}
+      {/* ============ 第三屏：明细与会话 ============ */}
       <div className="card card-pad overflow-x-auto">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold text-sm">按模型明细</h3>
+          <h3 className="font-bold text-sm">模型明细</h3>
           <span className="tag flex gap-1"><Info size={11} /> 精确=分项计价 · 一般用量=缓存:输入:输出 7:2:1 折算</span>
         </div>
         <table className="dt">
           <thead>
             <tr>
-              <th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>缓存命中</th>
+              <th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>缓存用量</th>
               <th>总 Token</th><th>精确费用 ¥</th>
               <th className="cursor-help" title="缓存:输入:输出 = 7:2:1 折算的综合单价（元/百万token）">一般用量 ¥/M</th>
               <th className="cursor-help" title="按一般用量综合单价 × 总 Token 估算">按一般用量 ¥</th>
@@ -357,17 +340,88 @@ export default function Dashboard({ records, aggs, batches, selectedIds, prices,
                 <td>{fmtInt(a.records)}</td>
                 <td>{fmtCompact(a.input)}</td>
                 <td>{fmtCompact(a.output)}</td>
-                <td>{fmtCompact(a.cacheRead)}</td>
-                <td className="font-semibold">{fmtCompact(a.totalTokens)}</td>
-                <td className="font-bold">{fmtMoney(a.costCNY)}</td>
-                <td className="mono text-indigo-600">{fmtMoney(blended)}</td>
-                <td className="mono">{fmtMoney(blendedCost)}</td>
+                <td title="含缓存命中读取与缓存写入" className="whitespace-nowrap">{fmtCompact(a.cacheRead + a.cacheWrite)}</td>
+                <td className="font-semibold whitespace-nowrap">{fmtCompact(a.totalTokens)}</td>
+                <td className="font-bold whitespace-nowrap">{fmtMoney(a.costCNY)}</td>
+                <td className="mono text-indigo-600 whitespace-nowrap">{fmtMoney(blended)}</td>
+                <td className="mono whitespace-nowrap">{fmtMoney(blendedCost)}</td>
               </tr>
             )})}
           </tbody>
         </table>
-        <p className="text-[10px] faint mt-2">「精确费用」按输入/输出/缓存分别计价，与实际账单一致；「一般用量」是榜单提供的综合参考口径，用于快速比较与估算。</p>
+        <p className="text-[10px] faint mt-2">「缓存用量」含缓存命中读取与缓存写入；「精确费用」按分项单价计算，与实际账单一致。</p>
       </div>
+
+      <div className="card card-pad">
+        <h3 className="font-bold text-sm mb-2">会话消耗排行</h3>
+        <SessionTable records={filtered} costOf={scoped.costOf} />
+      </div>
+
+      {/* 模型成本对比 + 厂商占比 */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <div className="card card-pad lg:col-span-2">
+          <h3 className="font-bold text-sm mb-2">模型成本对比</h3>
+          <ModelCostCompare records={filtered} prices={prices} rate={rate} currentCost={stats.totalCost} />
+        </div>
+        <div className="card card-pad">
+          <h3 className="font-bold text-sm mb-2">厂商费用 / Token 占比</h3>
+          <VendorPieChart data={vendorCost} tokenData={vendorTokens} />
+        </div>
+      </div>
+
+      {/* ============ 高级分析（可折叠） ============ */}
+      <div className="card card-pad !py-3 flex items-center justify-between cursor-pointer" onClick={() => setAdvancedOpen(v => !v)}>
+        <span className="font-bold text-sm flex items-center gap-2"><BarChart3 size={15} className="text-indigo-600" /> 高级分析（热力图、工作空间、工具、构成等 {advancedOpen ? '收起' : '展开'}）</span>
+        {advancedOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </div>
+
+      {advancedOpen && (
+        <>
+          <div className="card card-pad">
+            <h3 className="font-bold text-sm mb-2">活跃热力图</h3>
+            <AnnualHeatmap records={filtered} />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <WorkspaceDistribution records={filtered} />
+            <DailyHeatmap records={filtered} />
+          </div>
+          <RequestSizeDistribution records={filtered} />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="card card-pad">
+              <h3 className="font-bold text-sm mb-3">Token 构成</h3>
+              <TokenComposition records={filtered} />
+            </div>
+            <div className="card card-pad">
+              <h3 className="font-bold text-sm mb-2">费用构成</h3>
+              <CostTreemap records={filtered} costOf={scoped.costOf} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="card card-pad">
+              <h3 className="font-bold text-sm mb-2">工具 / 命令调用</h3>
+              <ToolRanking records={filtered} costOf={scoped.costOf} />
+            </div>
+            <div className="card card-pad">
+              <h3 className="font-bold text-sm mb-2">命令执行排行</h3>
+              <CommandRanking records={filtered} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="card card-pad">
+              <h3 className="font-bold text-sm mb-2">耗时分布</h3>
+              <TimeDistribution records={filtered} />
+            </div>
+            <div className="card card-pad">
+              <h3 className="font-bold text-sm mb-2">上下文构成</h3>
+              <ContextBreakdown records={filtered} />
+            </div>
+          </div>
+          <div className="card card-pad">
+            <h3 className="font-bold text-sm mb-2">每日 Token 用量（按厂商堆叠）</h3>
+            <DailyTokenStack records={filtered} />
+          </div>
+        </>
+      )}
     </div>
   )
 }
