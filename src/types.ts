@@ -27,6 +27,8 @@ export interface UsageRecord {
   tool?: string
   /** 命令首词（Bash arguments.command 的首个命令，如 python3/ls/grep） */
   command?: string
+  /** 来源平台（用于跨平台合并：WorkBuddy / Claude Code / Codex / Gemini CLI 等） */
+  platform?: string
   /** 数据来源 */
   source: DataSource
 }
