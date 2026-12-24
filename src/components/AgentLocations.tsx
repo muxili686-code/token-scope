@@ -22,6 +22,7 @@ export const CODING_AGENTS: Agent[] = [
   { name: 'GitHub Copilot CLI', path: '~/.copilot/session-state/', support: 'convert' },
   { name: 'Goose', path: '~/.local/share/goose/sessions/', support: 'convert' },
   { name: 'DeepSeek Harness', path: '~/.dsh/sessions/（.jsonl.zstd 自动解压）', support: 'direct' },
+  { name: '豆包工作', path: 'AppData/Local/DoubaoWork/User Data/sdk_storage/log/（按消耗点数估算）', support: 'direct' },
   { name: 'Aider', path: '项目目录/.aider.chat.history.md', support: 'convert' },
   { name: 'OpenCode / MiMoCode / ZCode', path: '各工具用户数据目录（数据库文件，直接读取）', support: 'direct' },
   { name: 'Qoder 桌面端', path: '应用数据目录（数据库文件，直接读取）', support: 'direct' },
