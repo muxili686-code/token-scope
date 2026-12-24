@@ -95,7 +95,8 @@ export const DEFAULT_PRICES: Record<string, Price> = {
   'hy3':       { input: 1, output: 4, cacheRead: 0.25, currency: 'CNY', source: '腾讯混元官方 hunyuan.tencent.com/research/hy3', updated: '2026-11-16', released: '2026-06', },
   'hy4': { input: 6.0, output: 18.0, cacheRead: 0.3, currency: 'CNY', source: 'AIHOT 官方价 2026-12-24', updated: '2026-12-24', released: '2026-11-03' },
   'hy4-flash': { input: 0.5, output: 2.0, cacheRead: 0.02, currency: 'CNY', source: 'AIHOT 官方价 2026-12-24', updated: '2026-12-24', released: '2026-11-16' },
-  'hy4-free':  { input: 0, output: 0, cacheRead: 0, currency: 'CNY', source: 'WorkBuddy 活动免费档(11/4-11/15)，实际成本 0；付费版见 hy4-flash', updated: '2026-11-16', released: '2026-11-04', },
+  'hy4-flash-free': { input: 0, output: 0, cacheRead: 0, currency: 'CNY', source: 'WorkBuddy 免费档，实际支出 0；实际调用按 hy4-flash 单价展示', updated: '2026-12-24', released: '2026-11-16' },
+  'hy4-free':  { input: 0, output: 0, cacheRead: 0, currency: 'CNY', source: 'WorkBuddy 活动免费档(11/4-11/15)，实际支出 0；实际调用按 hy4 单价展示', updated: '2026-12-24', released: '2026-11-04', },
   // 小米 MiMo V2.6 Pro 官方国内价
   'mimo-v2.6-pro': { input: 3.0, output: 6.0, cacheRead: 0.025, currency: 'CNY', source: 'AIHOT 官方价 2026-12-24', updated: '2026-12-24', released: '2026-09-21' },
   // 阶跃星辰 Step 5 Preview 官方价（10/14 起缓存命中 0.70）
