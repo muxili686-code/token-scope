@@ -130,6 +130,27 @@ export function toCNY(cost: Cost, rate: number): number {
   return cost.currency === 'USD' ? cost.total * rate : cost.total
 }
 
+/** 单条记录指纹：用于增量去重（同一批日志重复扫描不会重复计数） */
+export function recordFingerprint(r: UsageRecord): string {
+  return [r.session || '', r.model, Math.round(r.ts), r.input, r.output, r.cacheRead, r.cacheWrite].join('|')
+}
+
+/**
+ * 去重：去掉完全重复的记录。返回新数组并保留顺序。
+ * 可选传入已有指纹集合，实现"只保留新增记录"（增量扫描）。
+ */
+export function dedupRecords(records: UsageRecord[], seen?: Set<string>): UsageRecord[] {
+  const s = seen ? new Set(seen) : new Set<string>()
+  const out: UsageRecord[] = []
+  for (const r of records) {
+    const k = recordFingerprint(r)
+    if (s.has(k)) continue
+    s.add(k)
+    out.push(r)
+  }
+  return out
+}
+
 /**
  * 一般用量综合单价（AIHOT 口径）：缓存命中 : 输入 : 输出 = 7 : 2 : 1 折算，
  * 返回人民币/百万 token。用于跨模型比较成本，也是"按一般用量估算对应 token 价格"的单价。
