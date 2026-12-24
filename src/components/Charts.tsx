@@ -482,3 +482,31 @@ export function AnnualHeatmap({ records }: { records: UsageRecord[] }) {
     </div>
   )
 }
+
+/** 模型费用排行（横向条形，按筛选后费用降序） */
+export function ModelCostRanking({ records, costOf }: { records: UsageRecord[]; costOf: (r: UsageRecord) => number }) {
+  const rows = useMemo(() => {
+    const map = new Map<string, { name: string; cost: number; tokens: number; count: number }>()
+    for (const r of records) {
+      const cur = map.get(r.model) || { name: r.model, cost: 0, tokens: 0, count: 0 }
+      cur.cost += Math.max(0, costOf(r)); cur.tokens += r.input + r.output + r.cacheRead + r.cacheWrite + r.reasoning; cur.count++
+      map.set(r.model, cur)
+    }
+    return [...map.values()].sort((a, b) => b.cost - a.cost).slice(0, 8)
+  }, [records, costOf])
+  const max = Math.max(1e-9, ...rows.map(r => r.cost))
+  if (!rows.length) return <div className="text-center text-xs faint py-8">暂无数据</div>
+  return (
+    <div className="space-y-2">
+      {rows.map(r => (
+        <div key={r.name} className="flex items-center gap-2">
+          <span className="w-[120px] truncate text-xs text-slate-600 shrink-0" title={r.name}>{r.name}</span>
+          <div className="flex-1 h-5 bg-slate-100 rounded overflow-hidden">
+            <div className="h-full rounded" style={{ width: `${Math.max(2, r.cost / max * 100)}%`, background: stableColor(r.name) }} />
+          </div>
+          <span className="w-20 text-right text-xs font-semibold kpi-num shrink-0 whitespace-nowrap">¥{r.cost.toFixed(2)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
