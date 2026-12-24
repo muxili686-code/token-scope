@@ -2,7 +2,7 @@ import initSqlJs from 'sql.js'
 import * as fzstd from 'fzstd'
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type { UsageRecord } from '../types'
-import { parseJSONL, parseJSONLLine } from './parsers'
+import { parseJSONL, parseJSONLLine, parseCodexRollout } from './parsers'
 
 /** 判断二进制是否 zstd 帧（magic 0x28 B5 2F FD） */
 export function isZstd(buf: Uint8Array): boolean {
@@ -44,6 +44,10 @@ export function decompressZstd(buf: Uint8Array): string {
 export function parseZstdLog(buf: Uint8Array): UsageRecord[] {
   const text = decompressZstd(buf)
   if (!text) return []
+  // Codex 压缩的 rollout（.jsonl.zst）是累计差分格式，必须走 Codex 解析器
+  if (/"type"\s*:\s*"turn_context"|"type"\s*:\s*"token_count"|"type"\s*:\s*"session_meta"/.test(text.slice(0, 20000))) {
+    return parseCodexRollout(text)
+  }
   return parseJSONL(text)
 }
 
