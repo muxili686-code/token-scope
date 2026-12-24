@@ -62,6 +62,7 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
   // 平台筛选（跨平台合并：默认全部平台合并看）
   const [platformFilter, setPlatformFilter] = useState<string[]>([])
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [usePeak, setUsePeak] = useState(false) // 峰谷计价开关（默认关，保证精确费用可核对）
   function togglePlatform(p: string) {
     setPlatformFilter(prev => {
       const next = prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]
@@ -91,8 +92,8 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
   // 逐条精确计费
   const costOfAll = useMemo(() => (r: UsageRecord) => {
     const { price } = matchPrice(r.model, prices)
-    return toCNY(calcCost(r, price), rate)
-  }, [prices, rate])
+    return toCNY(calcCost(r, price, usePeak), rate)
+  }, [prices, rate, usePeak])
   const scoped = useMemo(() => {
     const totalCost = filtered.reduce((s, r) => s + costOfAll(r), 0)
     return { costOf: costOfAll, totalCost }
@@ -135,6 +136,24 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
     }
     return { cacheSaved, coverage: matchedTok / totalTokAll, alert }
   }, [filtered, prices, rate, costOfAll])
+
+  // 每模型的分项费用构成（用于核对精确费用）
+  const costParts = useMemo(() => {
+    const m = new Map<string, { inC: number; outC: number; crC: number; cwC: number; inP: number; crP: number; outP: number }>()
+    for (const r of filtered) {
+      const { price } = matchPrice(r.model, prices)
+      const c = calcCost(r, price, usePeak)
+      const cur = m.get(r.model) || { inC: 0, outC: 0, crC: 0, cwC: 0, inP: 0, crP: 0, outP: 0 }
+      cur.inC += toCNY({ ...c, total: c.inputCost }, rate)
+      cur.outC += toCNY({ ...c, total: c.outputCost }, rate)
+      cur.crC += toCNY({ ...c, total: c.cacheReadCost }, rate)
+      cur.cwC += toCNY({ ...c, total: c.cacheWriteCost }, rate)
+      const f = (v: number) => (price.currency === 'USD' ? v * rate : v)
+      cur.inP = f(price.input); cur.crP = f(price.cacheRead); cur.outP = f(price.output)
+      m.set(r.model, cur)
+    }
+    return m
+  }, [filtered, prices, rate, usePeak])
 
   const vendorCost = useMemo(() => {
     const map = new Map<string, number>()
@@ -315,13 +334,19 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
       <div className="card card-pad overflow-x-auto">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-bold text-sm">模型明细</h3>
-          <span className="tag flex gap-1"><Info size={11} /> 精确=分项计价 · 一般用量=缓存:输入:输出 7:2:1 折算</span>
+          <div className="flex items-center gap-2">
+            <button className={'btn btn-sm !py-0.5 !text-[11px] ' + (usePeak ? 'btn-primary' : '')} onClick={() => setUsePeak(v => !v)}
+              title="开启后 DeepSeek 等模型在工作日 9-12/14-18 点高峰时段按 2 倍单价计费；默认关闭，按标准单价计算">
+              {usePeak ? '峰谷计价：已开启' : '峰谷计价：关闭'}
+            </button>
+            <span className="tag flex gap-1"><Info size={11} /> 悬停费用可看分项算式</span>
+          </div>
         </div>
         <table className="dt">
           <thead>
             <tr>
               <th>模型</th><th>请求</th><th>输入</th><th>输出</th><th>缓存用量</th>
-              <th>总 Token</th><th>精确费用 ¥</th>
+              <th>总 Token</th><th title="分项单价 × 各项 token 之和；鼠标悬停查看算式">精确费用 ¥</th>
               <th className="cursor-help" title="缓存:输入:输出 = 7:2:1 折算的综合单价（元/百万token）">一般用量 ¥/M</th>
               <th className="cursor-help" title="按一般用量综合单价 × 总 Token 估算">按一般用量 ¥</th>
             </tr>
@@ -342,14 +367,14 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
                 <td>{fmtCompact(a.output)}</td>
                 <td title="含缓存命中读取与缓存写入" className="whitespace-nowrap">{fmtCompact(a.cacheRead + a.cacheWrite)}</td>
                 <td className="font-semibold whitespace-nowrap">{fmtCompact(a.totalTokens)}</td>
-                <td className="font-bold whitespace-nowrap">{fmtMoney(a.costCNY)}</td>
+                <td className="font-bold whitespace-nowrap" title={(() => { const c = costParts.get(a.model); if (!c) return ""; const lines = [`输入 ${fmtMoney(c.inP)}/M × ${(a.input / 1e6).toFixed(2)}M = ¥${c.inC.toFixed(2)}`, `输出 ${fmtMoney(c.outP)}/M × ${(a.output / 1e6).toFixed(2)}M = ¥${c.outC.toFixed(2)}`, `缓存命中 ${fmtMoney(c.crP)}/M × ${(a.cacheRead / 1e6).toFixed(2)}M = ¥${c.crC.toFixed(2)}`]; if (a.cacheWrite > 0) lines.push(`缓存写入额外 ¥${c.cwC.toFixed(2)}`); return lines.join("\n") + `\n合计 = ¥${a.costCNY.toFixed(2)}`; })()}>{fmtMoney(a.costCNY)}</td>
                 <td className="mono text-indigo-600 whitespace-nowrap">{fmtMoney(blended)}</td>
                 <td className="mono whitespace-nowrap">{fmtMoney(blendedCost)}</td>
               </tr>
             )})}
           </tbody>
         </table>
-        <p className="text-[10px] faint mt-2">「缓存用量」含缓存命中读取与缓存写入；「精确费用」按分项单价计算，与实际账单一致。</p>
+        <p className="text-[10px] faint mt-2">「精确费用」= 输入×输入单价 + 输出×输出单价 + 缓存×缓存单价（鼠标悬停每行费用可查看完整算式，可手算核对）。「按一般用量」为榜单 7:2:1 综合口径参考值，两者口径不同，一般会有差异。</p>
       </div>
 
       <div className="card card-pad">
