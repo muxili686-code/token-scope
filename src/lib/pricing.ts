@@ -48,6 +48,30 @@ export function isFreeModel(model: string): boolean {
   return /(^|[-_])free([-_]|$)/i.test(model) || /free$/i.test(model)
 }
 
+/** 免费档对应的实际付费模型（用于展示"实际调用这个模型产生的费用"） */
+export const FREE_TO_ACTUAL_MODEL: Record<string, string> = {
+  'hy4-flash-free': 'hy4-flash',
+  'hy4-free': 'hy4',
+}
+
+/** 取免费档对应的实际模型名；非免费档返回 undefined */
+export function actualModelForFree(model: string): string | undefined {
+  const n = normalizeModel(model)
+  return FREE_TO_ACTUAL_MODEL[n]
+}
+
+/**
+ * 免费档记录的"实际调用费用"（按对应付费模型单价计算，人民币）。
+ * 仅供展示免费额度价值，不计入用户实际费用。
+ */
+export function calcActualCostOfFree(rec: UsageRecord, prices: Record<string, Price>, rate: number, usePeak = false): number {
+  const actual = actualModelForFree(rec.model)
+  if (!actual || !prices[actual]) return 0
+  const p = prices[actual]
+  const c = calcCost(rec, p, usePeak)
+  return toCNY(c, rate)
+}
+
 /** 找到匹配的价格。先精确，再前缀匹配（取最长key），免费档优先归零，再兜底 */
 export function matchPrice(model: string, prices: Record<string, Price>): { price: Price; key: string; matched: boolean } {
   const n = normalizeModel(model)
