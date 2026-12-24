@@ -99,20 +99,24 @@ export function isPeakTime(ts: number, rule: Price['peakRule']): boolean {
   return false
 }
 
-/** 取某条记录在该价格下实际生效的单价（含分时判定） */
-export function priceForRecord(rec: UsageRecord, price: Price): { input: number; output: number; cacheRead: number; cacheWrite?: number; peak: boolean } {
-  const peak = !!price.peak && isPeakTime(rec.ts, price.peakRule)
+/**
+ * 取某条记录在该价格下实际生效的单价。
+ * usePeak=false（默认）：统一用基准单价，保证费用可被手算核对。
+ * usePeak=true：按请求时段应用峰谷价（可选分析口径）。
+ */
+export function priceForRecord(rec: UsageRecord, price: Price, usePeak = false): { input: number; output: number; cacheRead: number; cacheWrite?: number; peak: boolean } {
+  const peak = usePeak && !!price.peak && isPeakTime(rec.ts, price.peakRule)
   const p = peak && price.peak ? price.peak : price
   return {
     input: p.input, output: p.output, cacheRead: p.cacheRead,
-    cacheWrite: peak ? undefined : price.cacheWrite, // 高峰档未给写入价时按 input*1.25
+    cacheWrite: peak ? undefined : price.cacheWrite,
     peak,
   }
 }
 
 /** 计算单条记录成本（返回模型原生币种的成本） */
-export function calcCost(rec: UsageRecord, price: Price): Cost {
-  const eff = priceForRecord(rec, price)
+export function calcCost(rec: UsageRecord, price: Price, usePeak = false): Cost {
+  const eff = priceForRecord(rec, price, usePeak)
   const inputCost = (rec.input / 1e6) * eff.input
   const outputCost = ((rec.output + rec.reasoning) / 1e6) * eff.output
   const cacheReadCost = (rec.cacheRead / 1e6) * eff.cacheRead
