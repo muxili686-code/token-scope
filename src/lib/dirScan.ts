@@ -1,6 +1,7 @@
 /**
  * 目录句柄扫描：配合 File System Access API，记住用户授权的目录后，
  * 以后一点即可重新扫描该目录下所有日志文件（无需再次手动选择）。
+ * 也支持把易被清理的日志（如豆包工作）备份到用户指定的长久目录。
  * 浏览器不支持时由调用方回退到 webkitdirectory。
  */
 
@@ -18,32 +19,32 @@ export function supported(): boolean {
 }
 
 /** 弹出系统目录选择器，让用户选一次目录并授权 */
-export async function pickDirectory(): Promise<FileSystemDirectoryHandle | null> {
+export async function pickDirectory(mode: 'read' | 'readwrite' = 'read'): Promise<FileSystemDirectoryHandle | null> {
   if (!supported()) return null
   try {
     // @ts-ignore - showDirectoryPicker 尚未进入所有 TS DOM 定义
-    return await window.showDirectoryPicker({ mode: 'read' })
+    return await window.showDirectoryPicker({ mode })
   } catch {
     return null // 用户取消
   }
 }
 
-/** 检查已保存句柄是否仍有读取权限 */
-export async function hasPermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
+/** 检查已保存句柄是否仍有权限 */
+export async function hasPermission(handle: FileSystemDirectoryHandle, mode: 'read' | 'readwrite' = 'read'): Promise<boolean> {
   try {
     const h = handle as any
     if (typeof h.queryPermission !== 'function') return true // 老浏览器按有权限处理，读取时再兜底
-    const p = await h.queryPermission({ mode: 'read' })
+    const p = await h.queryPermission({ mode })
     return p === 'granted'
   } catch { return false }
 }
 
 /** 请求权限（需用户手势触发） */
-export async function requestPermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
+export async function requestPermission(handle: FileSystemDirectoryHandle, mode: 'read' | 'readwrite' = 'read'): Promise<boolean> {
   try {
     const h = handle as any
     if (typeof h.requestPermission !== 'function') return true
-    return await h.requestPermission({ mode: 'read' }) === 'granted'
+    return await h.requestPermission({ mode }) === 'granted'
   } catch { return false }
 }
 
@@ -80,4 +81,31 @@ export async function scanDirectory(
 
   await walk(handle, '', 0)
   return out
+}
+
+/**
+ * 把源目录顶层匹配 nameRe 的日志文件复制到备份目录（同名覆盖，保持追加后的最新内容）。
+ * 用于定期备份会被自动清理的日志（如豆包工作 saman_frontend_*.log）。
+ */
+export async function copyLogsToBackup(
+  src: FileSystemDirectoryHandle,
+  dst: FileSystemDirectoryHandle,
+  nameRe: RegExp
+): Promise<{ count: number; names: string[] }> {
+  const names: string[] = []
+  try {
+    // @ts-ignore - values() 迭代器在部分 TS 版本未定义
+    for await (const entry of src.values()) {
+      if (entry.kind !== 'file' || !nameRe.test(entry.name)) continue
+      try {
+        const f = await (entry as FileSystemFileHandle).getFile()
+        if (!f.size || f.size > 1500 * 1024 * 1024) continue
+        const dstFile = await dst.getFileHandle(entry.name, { create: true })
+        const w = await dstFile.createWritable()
+        try { await w.write(await f.arrayBuffer()) } finally { await w.close() }
+        names.push(entry.name)
+      } catch { /* 单个文件失败跳过 */ }
+    }
+  } catch { /* 目录不可读 */ }
+  return { count: names.length, names }
 }
