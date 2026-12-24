@@ -16,6 +16,7 @@ import BatchHistory from './BatchHistory'
 import type { ImportBatch, AgentHandle } from '../lib/storage'
 import { saveAgentHandle, loadAgentHandles, deleteAgentHandle } from '../lib/storage'
 import { supported as dirApiSupported, pickDirectory, hasPermission, requestPermission, scanDirectory } from '../lib/dirScan'
+import { parseLargeTextFile } from '../lib/streamParse'
 
 interface Props {
   prices: Record<string, Price>
@@ -154,23 +155,29 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
   }
 
   async function handleFiles(input: FileList | File[], opts?: { quiet?: boolean }): Promise<number> {
-    const arr = Array.from(input).filter(f => /\.(jsonl|json|csv|tsv|log|txt|zstd|db|sqlite|vscdb|ndjson)$/i.test(f.name))
-    if (!arr.length) { if (!opts?.quiet) onToast('未找到可识别的文件（支持 .jsonl/.json/.csv/.zstd/.db）'); return 0 }
+    const arr = Array.from(input).filter(f => /\.(jsonl|json|csv|tsv|log|txt|zstd|zst|db|sqlite|vscdb|ndjson)$/i.test(f.name))
+    if (!arr.length) { if (!opts?.quiet) onToast('未找到可识别的文件（支持 .jsonl/.json/.csv/.zstd/.zst/.db）'); return 0 }
     setParsing(true)
     try {
       const added: UsageRecord[] = []
       const stats: FileStat[] = []
       for (const f of arr) {
         let recs: UsageRecord[] = []
-        const ab = await f.arrayBuffer()
-        const bytes = new Uint8Array(ab)
-        if (isZstd(bytes)) {
-          recs = parseZstdLog(bytes)
-        } else if (isSQLite(bytes)) {
-          recs = await parseSQLiteDB(bytes)
+        const isBinaryName = /\.(zst|zstd|db|sqlite|vscdb)$/i.test(f.name)
+        if (!isBinaryName && f.size > 8 * 1024 * 1024) {
+          // 大文本日志（Codex 单会话可到数百 MB）流式逐行解析，避免整读爆内存
+          recs = await parseLargeTextFile(f)
         } else {
-          const text = new TextDecoder().decode(bytes)
-          recs = parseBillFile(f.name, text)
+          const ab = await f.arrayBuffer()
+          const bytes = new Uint8Array(ab)
+          if (isZstd(bytes)) {
+            recs = parseZstdLog(bytes)
+          } else if (isSQLite(bytes)) {
+            recs = await parseSQLiteDB(bytes)
+          } else {
+            const text = new TextDecoder().decode(bytes)
+            recs = parseBillFile(f.name, text)
+          }
         }
         if (recs.length) {
           added.push(...recs)
