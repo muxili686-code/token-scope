@@ -6,7 +6,7 @@ import { exportAggsCSV, exportRecordsCSV, exportReportPNG } from '../lib/export'
 import type { UsageRecord, ModelAgg } from '../types'
 import type { ImportBatch } from '../lib/storage'
 import { fmtInt, fmtCompact, fmtMoney, fmtDateTime } from '../lib/format'
-import { matchPrice, calcCost, toCNY, blendedUnitPriceCNY } from '../lib/pricing'
+import { matchPrice, calcCost, toCNY, blendedUnitPriceCNY, actualModelForFree, calcActualCostOfFree } from '../lib/pricing'
 import { DailyCostChart, VendorPieChart, DailyTokenStack, TokenComposition, CostTreemap, ToolRanking, CommandRanking, TimeDistribution, AnnualHeatmap, ModelCostRanking } from './Charts'
 import { WorkspaceDistribution, DailyHeatmap, RequestSizeDistribution, SessionTable, ContextBreakdown, PlatformOverview, ModelCostCompare } from './AnalysisPanels'
 
@@ -151,6 +151,16 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
       const f = (v: number) => (price.currency === 'USD' ? v * rate : v)
       cur.inP = f(price.input); cur.crP = f(price.cacheRead); cur.outP = f(price.output)
       m.set(r.model, cur)
+    }
+    return m
+  }, [filtered, prices, rate, usePeak])
+
+  // 免费档模型的「实际调用费用」：按对应付费模型单价计算（仅展示，不计入总费用）
+  const actualCostByModel = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of filtered) {
+      const c = calcActualCostOfFree(r, prices, rate, usePeak)
+      if (c > 0) m.set(r.model, (m.get(r.model) || 0) + c)
     }
     return m
   }, [filtered, prices, rate, usePeak])
@@ -349,6 +359,7 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
               <th>总 Token</th><th title="分项单价 × 各项 token 之和；鼠标悬停查看算式">精确费用 ¥</th>
               <th className="cursor-help" title="缓存:输入:输出 = 7:2:1 折算的综合单价（元/百万token）">一般用量 ¥/M</th>
               <th className="cursor-help" title="按一般用量综合单价 × 总 Token 估算">按一般用量 ¥</th>
+              <th className="cursor-help" title="免费档模型按对应付费模型单价计算的实际调用费用（仅展示，不计入实际费用）">实际调用 ¥</th>
             </tr>
           </thead>
           <tbody>
@@ -359,7 +370,15 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
               return (
               <tr key={a.model}>
                 <td>
-                  <div className="font-semibold">{a.model}</div>
+                  <div className="font-semibold flex items-center gap-1.5 flex-wrap">
+                    {a.model}
+                    {actualModelForFree(a.model) && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700"
+                        title={`免费档 · 按 ${actualModelForFree(a.model)} 单价计算实际调用费用`}>
+                        免费档 → {actualModelForFree(a.model)}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] faint">{a.vendor}</div>
                 </td>
                 <td>{fmtInt(a.records)}</td>
@@ -370,11 +389,18 @@ export default function Dashboard({ records, batches, selectedIds, prices, rate,
                 <td className="font-bold whitespace-nowrap" title={(() => { const c = costParts.get(a.model); if (!c) return ""; const lines = [`输入 ${fmtMoney(c.inP)}/M × ${(a.input / 1e6).toFixed(2)}M = ¥${c.inC.toFixed(2)}`, `输出 ${fmtMoney(c.outP)}/M × ${(a.output / 1e6).toFixed(2)}M = ¥${c.outC.toFixed(2)}`, `缓存命中 ${fmtMoney(c.crP)}/M × ${(a.cacheRead / 1e6).toFixed(2)}M = ¥${c.crC.toFixed(2)}`]; if (a.cacheWrite > 0) lines.push(`缓存写入额外 ¥${c.cwC.toFixed(2)}`); return lines.join("\n") + `\n合计 = ¥${a.costCNY.toFixed(2)}`; })()}>{fmtMoney(a.costCNY)}</td>
                 <td className="mono text-indigo-600 whitespace-nowrap">{fmtMoney(blended)}</td>
                 <td className="mono whitespace-nowrap">{fmtMoney(blendedCost)}</td>
+                <td className="mono whitespace-nowrap" title={actualModelForFree(a.model)
+                  ? `${a.model} 为免费档，此处按 ${actualModelForFree(a.model)} 的单价算出实际调用费用（你的实际支出仍为 ¥0）`
+                  : '非免费档，实际调用费用即精确费用'}>
+                  {actualModelForFree(a.model)
+                    ? <span className="font-semibold text-emerald-700" title={`对应 ${actualModelForFree(a.model)}`}>{fmtMoney(actualCostByModel.get(a.model) || 0)}</span>
+                    : <span className="faint">—</span>}
+                </td>
               </tr>
             )})}
           </tbody>
         </table>
-        <p className="text-[10px] faint mt-2">「精确费用」= 输入×输入单价 + 输出×输出单价 + 缓存×缓存单价（鼠标悬停每行费用可查看完整算式，可手算核对）。「按一般用量」为榜单 7:2:1 综合口径参考值，两者口径不同，一般会有差异。</p>
+        <p className="text-[10px] faint mt-2">「精确费用」= 输入×输入单价 + 输出×输出单价 + 缓存×缓存单价（悬停可看算式）。「按一般用量」为榜单 7:2:1 综合口径参考值。「实际调用 ¥」仅免费档显示：按对应付费模型单价估算的调用价值，<b>不计入你的实际支出</b>。</p>
       </div>
 
       <div className="card card-pad">
