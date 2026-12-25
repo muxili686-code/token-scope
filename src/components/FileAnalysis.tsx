@@ -3,7 +3,7 @@ import {
   UploadCloud, FolderOpen, FileText, Loader2, CheckCircle2, X, Trash2,
   Coins, Zap, Activity, MessageSquare, Repeat, Percent, ArrowRight,
   Info, AlertTriangle, ShieldCheck, ChevronRight, FlaskConical, Sparkles, RefreshCw, Database,
-  Search, Copy, RotateCcw,
+  Search, Copy, RotateCcw, Download,
 } from 'lucide-react'
 import type { UsageRecord, Price } from '../types'
 import { parseBillFile } from '../lib/parsers'
@@ -28,6 +28,7 @@ import {
   type ScannedFile,
 } from '../lib/dirScan'
 import { parseLargeTextFile } from '../lib/streamParse'
+import { COLLECT_DIR_NAME, downloadCollectScript } from '../lib/collectScript'
 
 interface Props {
   prices: Record<string, Price>
@@ -204,13 +205,18 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
 
   /** 首次或重新绑定：选一个 Agent → 弹系统目录选择器 → 记住句柄并立即扫描 */
   async function bindAgent(agent: Agent) {
+    if (agent.fsaRestricted) {
+      onToast(`「${agent.name}」位于 AppData 受保护目录，Chrome 不允许记住该目录；已改用兼容模式选目录（提示"上传"仅在本地读取，不联网）`)
+      openFallbackDirPicker(agent.name)
+      return
+    }
     if (!dirApiSupported()) {
       onToast('当前环境不支持记住目录，已打开普通目录选择器（请选择该工具的日志目录）')
       openFallbackDirPicker(agent.name)
       return
     }
     setGrabResult(null)
-    onToast(`请在弹窗中选 ${agent.name} 的日志目录（可先点右侧"复制路径"粘贴到地址栏）`)
+    onToast(`请在弹窗中选 ${agent.name} 的日志目录（如提示"含有系统文件"，可改点右侧「直接选」或使用上方一键汇总脚本）`)
     const pick = await pickDirectoryDetailed({ mode: 'read', id: agent.id || agent.name })
     if (!pick.ok) {
       if (pick.reason === 'cancelled') return
@@ -220,7 +226,7 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
         records: 0,
         isError: true,
         canRebind: true,
-        hint: `${pick.message}。你也可以点击下方「改用普通目录选择」直接导入。`,
+        hint: `${pick.message}。你也可以点击下方「改用普通目录选择」直接导入，或使用上方「一键汇总脚本」汇总到桌面目录。`,
       })
       onToast(pick.message)
       return
@@ -235,6 +241,39 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
       onToast(`已选中 ${agent.name} 的目录（浏览器未能持久保存授权，下次需重选），正在扫描…`)
     }
     await grabFromHandle(handle, agent.name)
+  }
+
+  /** 绑定汇总目录（桌面/TokenScope-Logs）：普通目录，Chrome 绝不拦截系统文件 */
+  async function bindCollectedDir() {
+    const label = COLLECT_DIR_NAME
+    if (!dirApiSupported()) {
+      onToast(`请在弹窗中选择「桌面\\${COLLECT_DIR_NAME}」目录`)
+      openFallbackDirPicker(label)
+      return
+    }
+    setGrabResult(null)
+    onToast(`请在弹窗中选择「桌面\\${COLLECT_DIR_NAME}」（如未创建，先点左侧「下载汇总脚本」运行一次）`)
+    const pick = await pickDirectoryDetailed({ mode: 'read', id: 'tokenscope-logs', startIn: 'desktop' })
+    if (!pick.ok) {
+      if (pick.reason !== 'cancelled') onToast(pick.message)
+      return
+    }
+    const rec: AgentHandle = { id: label, name: label, handle: pick.handle, savedAt: Date.now() }
+    try {
+      await saveAgentHandle(rec)
+      setSavedHandles(prev => [...prev.filter(h => h.id !== label), rec])
+      onToast(`已绑定 ${label}，正在扫描全部汇总日志…`)
+    } catch {
+      onToast(`已选中 ${label}，正在扫描…`)
+    }
+    await grabFromHandle(pick.handle, label)
+  }
+
+  function handleDownloadScript() {
+    const filename = downloadCollectScript(isWin)
+    onToast(isWin
+      ? `已下载 ${filename}：双击运行即可汇总到桌面\\${COLLECT_DIR_NAME}（纯本地不联网）`
+      : `已下载 ${filename}：终端运行 bash ~/Downloads/${filename} 即可汇总到桌面/${COLLECT_DIR_NAME}`)
   }
 
   /** 一键重扫某个已授权 Agent 的目录：先列出文件让用户确认 */
@@ -742,9 +781,27 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
               </label>
               <button className="btn btn-ghost btn-sm !px-2" onClick={() => setShowAutoGrab(false)}><X size={13} /></button>
             </div>
-            <p className="text-[11px] muted mb-3">
-              先点右侧「复制路径」→ 点工具名 → 在弹出窗口<b>顶部地址栏粘贴回车</b> → 选中日志文件夹。绑定后下次点一下即可自动重扫。
+            <p className="text-[11px] muted mb-2.5">
+              选择你用的工具，绑定一次日志文件夹，以后点一下就自动重扫。
             </p>
+            {/* 彻底解决 Chrome 拦截「无法打开此文件夹，因为其中含有系统文件」 */}
+            <div className="mb-3 p-2.5 rounded-lg bg-indigo-50 border border-indigo-200">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900 mb-1">
+                <Sparkles size={13} className="text-indigo-600" /> 推荐方案：一键汇总到桌面目录（彻底避免“含有系统文件”拦截）
+              </div>
+              <p className="text-[10px] text-indigo-800/90 leading-relaxed mb-2">
+                Chrome/Edge 会硬拦截 <code className="mono bg-white/80 px-1 rounded">AppData</code>、用户主目录等受保护路径（弹出「<b>无法打开此文件夹，因为其中含有系统文件</b>」），网页本身无法绕过。
+                {isWin ? '双击' : '运行'}本地汇总脚本（纯本地、可查源码、不联网、不碰密钥）把所有工具日志增量复制到 <code className="mono bg-white/80 px-1 rounded">桌面{isWin ? '\\' : '/'}{COLLECT_DIR_NAME}</code>，再绑定这个桌面目录即可永久一键抓取全部工具（含豆包工作历史备份）。
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button className="btn btn-sm btn-primary !py-1 !text-[11px]" onClick={handleDownloadScript}>
+                  <Download size={12} /> 下载{isWin ? ' Windows 脚本 (.bat)' : ' macOS/Linux 脚本 (.sh)'}
+                </button>
+                <button className="btn btn-sm bg-white !py-1 !text-[11px]" disabled={!!grabbing || parsing} onClick={bindCollectedDir}>
+                  <FolderOpen size={12} /> {savedHandles.some(h => h.id === COLLECT_DIR_NAME) ? `重选 ${COLLECT_DIR_NAME}` : `绑定桌面 ${COLLECT_DIR_NAME}`}
+                </button>
+              </div>
+            </div>
             {!dirApiSupported() && (
               <div className="mb-2.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-1.5">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
@@ -927,18 +984,25 @@ export default function FileAnalysis({ prices, rate, batches, onData, onToast, o
             )}
 
             {/* 工具列表：首次绑定 */}
-            <div className="text-[10px] faint mb-1.5">{savedHandles.length ? '添加或重新绑定工具' : '选择你使用的工具（首次需选一次文件夹）'}</div>
+            <div className="text-[10px] faint mb-1.5">{savedHandles.length ? '添加或单独抓取某个工具' : '或单独选择某个工具（AppData 目录会自动走兼容选目录）'}</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {CODING_AGENTS.filter(a => a.support === 'direct').map(a => {
                 const isBound = savedHandles.some(h => h.name === a.name)
                 return (
                   <div key={a.name} className={'flex items-center rounded-lg bg-white border transition ' + (isBound ? 'border-emerald-200' : 'hover:border-indigo-300')}>
-                    <button className="flex-1 min-w-0 flex items-center gap-2 text-left px-2.5 py-2 text-xs disabled:opacity-50"
-                      disabled={!!grabbing || parsing} onClick={() => bindAgent(a)} title={'目录：' + pathHint(a)}>
-                      <Database size={13} className={isBound ? 'text-emerald-600 shrink-0' : 'text-indigo-500 shrink-0'} />
+                    <button className="flex-1 min-w-0 flex items-center gap-1.5 text-left px-2.5 py-2 text-xs disabled:opacity-50"
+                      disabled={!!grabbing || parsing} onClick={() => bindAgent(a)} title={a.fsaRestricted ? '位于 AppData，点击直接走兼容选目录：' + pathHint(a) : '绑定目录：' + pathHint(a)}>
+                      <Database size={13} className={isBound ? 'text-emerald-600 shrink-0' : a.fsaRestricted ? 'text-amber-500 shrink-0' : 'text-indigo-500 shrink-0'} />
                       <span className="flex-1 truncate font-medium">{a.name}</span>
                       {isBound && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 shrink-0">已绑定</span>}
+                      {!isBound && a.fsaRestricted && <span className="text-[9px] px-1 py-0.5 rounded bg-amber-50 text-amber-700 shrink-0">兼容</span>}
                     </button>
+                    {!a.fsaRestricted && (
+                      <button className="shrink-0 px-2 py-2 text-[9px] font-semibold text-slate-600 hover:bg-slate-50 border-l"
+                        disabled={!!grabbing || parsing}
+                        title="若 Chrome 提示“含有系统文件无法打开”，点此用兼容模式直接选目录"
+                        onClick={() => openFallbackDirPicker(a.name)}>直接选</button>
+                    )}
                     <button className="shrink-0 px-2 py-2 text-[9px] font-semibold text-indigo-600 hover:bg-indigo-50 border-l"
                       title={'复制路径：' + pathHint(a)} onClick={() => copyPath(a)}>复制路径</button>
                   </div>

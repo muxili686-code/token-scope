@@ -9,6 +9,8 @@ export interface Agent {
   winPath?: string
   /** macOS / Linux 可直接粘贴到 Finder(⌘⇧G) 或终端的路径 */
   macPath?: string
+  /** Chrome/Edge showDirectoryPicker 会拦截 AppData 等系统受保护目录，直接走兼容模式 */
+  fsaRestricted?: boolean
   /** direct=可直接读取, convert=需先在工具内导出, blocked=需导出用量账单 */
   support: 'direct' | 'convert' | 'blocked'
 }
@@ -89,6 +91,7 @@ export const CODING_AGENTS: Agent[] = [
     path: 'AppData/Local/DoubaoWork/User Data/sdk_storage/log/（按消耗点数估算）',
     winPath: '%LOCALAPPDATA%\\DoubaoWork\\User Data\\sdk_storage\\log',
     macPath: '~/Library/Application Support/DoubaoWork/User Data/sdk_storage/log',
+    fsaRestricted: true,
     support: 'direct',
   },
   { name: 'Aider', path: '项目目录/.aider.chat.history.md', support: 'convert' },
@@ -106,6 +109,7 @@ export const CODING_AGENTS: Agent[] = [
     path: '应用数据目录 Qoder（数据库文件，直接读取）',
     winPath: '%APPDATA%\\Qoder',
     macPath: '~/Library/Application Support/Qoder',
+    fsaRestricted: true,
     support: 'direct',
   },
   {
@@ -114,6 +118,7 @@ export const CODING_AGENTS: Agent[] = [
     path: '编辑器用户数据目录 globalStorage（state.vscdb，直接读取）',
     winPath: '%APPDATA%\\Cursor\\User\\globalStorage',
     macPath: '~/Library/Application Support/Cursor/User/globalStorage',
+    fsaRestricted: true,
     support: 'direct',
   },
   { name: 'Trae', path: '应用数据目录（数据库文件）', support: 'convert' },
