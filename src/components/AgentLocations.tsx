@@ -2,31 +2,120 @@ import { useState } from 'react'
 import { MapPin, ChevronDown, ChevronRight, FileCode2, Cloud, Info, CheckCircle2, AlertCircle, FolderOpen } from 'lucide-react'
 
 export interface Agent {
+  id?: string
   name: string
   path: string
+  /** Windows 可直接粘贴到文件管理器地址栏的路径（使用环境变量，无需手动改用户名） */
+  winPath?: string
+  /** macOS / Linux 可直接粘贴到 Finder(⌘⇧G) 或终端的路径 */
+  macPath?: string
   /** direct=可直接读取, convert=需先在工具内导出, blocked=需导出用量账单 */
   support: 'direct' | 'convert' | 'blocked'
 }
 
 /** 本地日志型工具：名称 + 常见位置 + 读取方式 */
 export const CODING_AGENTS: Agent[] = [
-  { name: 'WorkBuddy / CodeBuddy', path: '~/.workbuddy/projects/', support: 'direct' },
-  { name: 'Claude Code', path: '~/.claude/projects/', support: 'direct' },
-  { name: 'Qoder CLI（阿里）', path: '~/.qoder/projects/', support: 'direct' },
-  { name: 'OpenAI Codex CLI', path: '~/.codex/sessions/', support: 'direct' },
-  { name: 'Gemini CLI', path: '~/.gemini/tmp/', support: 'direct' },
-  { name: 'Continue', path: '~/.continue/sessions/', support: 'direct' },
-  { name: 'Hermes Agent', path: '~/.hermes/sessions/（JSONL 直接读取；state.db 也可直接读取）', support: 'direct' },
+  {
+    id: 'workbuddy',
+    name: 'WorkBuddy / CodeBuddy',
+    path: '~/.workbuddy/projects/',
+    winPath: '%USERPROFILE%\\.workbuddy\\projects',
+    macPath: '~/.workbuddy/projects',
+    support: 'direct',
+  },
+  {
+    id: 'claude-code',
+    name: 'Claude Code',
+    path: '~/.claude/projects/',
+    winPath: '%USERPROFILE%\\.claude\\projects',
+    macPath: '~/.claude/projects',
+    support: 'direct',
+  },
+  {
+    id: 'qoder-cli',
+    name: 'Qoder CLI（阿里）',
+    path: '~/.qoder/projects/',
+    winPath: '%USERPROFILE%\\.qoder\\projects',
+    macPath: '~/.qoder/projects',
+    support: 'direct',
+  },
+  {
+    id: 'codex-cli',
+    name: 'OpenAI Codex CLI',
+    path: '~/.codex/sessions/',
+    winPath: '%USERPROFILE%\\.codex\\sessions',
+    macPath: '~/.codex/sessions',
+    support: 'direct',
+  },
+  {
+    id: 'gemini-cli',
+    name: 'Gemini CLI',
+    path: '~/.gemini/tmp/',
+    winPath: '%USERPROFILE%\\.gemini\\tmp',
+    macPath: '~/.gemini/tmp',
+    support: 'direct',
+  },
+  {
+    id: 'continue',
+    name: 'Continue',
+    path: '~/.continue/sessions/',
+    winPath: '%USERPROFILE%\\.continue\\sessions',
+    macPath: '~/.continue/sessions',
+    support: 'direct',
+  },
+  {
+    id: 'hermes',
+    name: 'Hermes Agent',
+    path: '~/.hermes/sessions/（JSONL 直接读取；state.db 也可直接读取）',
+    winPath: '%USERPROFILE%\\.hermes\\sessions',
+    macPath: '~/.hermes/sessions',
+    support: 'direct',
+  },
   { name: 'Cline / Roo Code / Kilo', path: 'VS Code 用户目录 globalStorage/*/tasks/', support: 'convert' },
   { name: 'Kimi Code', path: '~/.kimi-code/sessions/', support: 'convert' },
   { name: 'GitHub Copilot CLI', path: '~/.copilot/session-state/', support: 'convert' },
   { name: 'Goose', path: '~/.local/share/goose/sessions/', support: 'convert' },
-  { name: 'DeepSeek Harness', path: '~/.dsh/sessions/（.jsonl.zstd 自动解压）', support: 'direct' },
-  { name: '豆包工作', path: 'AppData/Local/DoubaoWork/User Data/sdk_storage/log/（按消耗点数估算）', support: 'direct' },
+  {
+    id: 'dsh',
+    name: 'DeepSeek Harness',
+    path: '~/.dsh/sessions/（.jsonl.zstd 自动解压）',
+    winPath: '%USERPROFILE%\\.dsh\\sessions',
+    macPath: '~/.dsh/sessions',
+    support: 'direct',
+  },
+  {
+    id: 'doubao-work',
+    name: '豆包工作',
+    path: 'AppData/Local/DoubaoWork/User Data/sdk_storage/log/（按消耗点数估算）',
+    winPath: '%LOCALAPPDATA%\\DoubaoWork\\User Data\\sdk_storage\\log',
+    macPath: '~/Library/Application Support/DoubaoWork/User Data/sdk_storage/log',
+    support: 'direct',
+  },
   { name: 'Aider', path: '项目目录/.aider.chat.history.md', support: 'convert' },
-  { name: 'OpenCode / MiMoCode / ZCode', path: '各工具用户数据目录（数据库文件，直接读取）', support: 'direct' },
-  { name: 'Qoder 桌面端', path: '应用数据目录（数据库文件，直接读取）', support: 'direct' },
-  { name: 'Cursor / Windsurf', path: '编辑器用户数据目录 state.vscdb（直接读取）', support: 'direct' },
+  {
+    id: 'opencode',
+    name: 'OpenCode / MiMoCode / ZCode',
+    path: '~/.local/share/opencode（各工具用户数据目录中的数据库文件）',
+    winPath: '%USERPROFILE%\\.local\\share\\opencode',
+    macPath: '~/.local/share/opencode',
+    support: 'direct',
+  },
+  {
+    id: 'qoder-desktop',
+    name: 'Qoder 桌面端',
+    path: '应用数据目录 Qoder（数据库文件，直接读取）',
+    winPath: '%APPDATA%\\Qoder',
+    macPath: '~/Library/Application Support/Qoder',
+    support: 'direct',
+  },
+  {
+    id: 'cursor-windsurf',
+    name: 'Cursor / Windsurf',
+    path: '编辑器用户数据目录 globalStorage（state.vscdb，直接读取）',
+    winPath: '%APPDATA%\\Cursor\\User\\globalStorage',
+    macPath: '~/Library/Application Support/Cursor/User/globalStorage',
+    support: 'direct',
+  },
   { name: 'Trae', path: '应用数据目录（数据库文件）', support: 'convert' },
 ]
 

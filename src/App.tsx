@@ -61,18 +61,16 @@ export default function App() {
     setRate(r); saveRate(r)
   }
 
-  async function addData(incoming: UsageRecord[], name?: string) {
-    if (!incoming.length) return
+  async function addData(incoming: UsageRecord[], name?: string): Promise<{ added: number; skipped: number }> {
+    if (!incoming.length) return { added: 0, skipped: 0 }
     // 增量去重：已导入过的记录不再重复入库，避免重复扫描重复计数
     const existing = new Set<string>()
     for (const b of batches) for (const r of b.records) existing.add(recordFingerprint(r))
     const fresh = dedupRecords(incoming, existing)
     const skipped = incoming.length - fresh.length
     if (!fresh.length) {
-      setToast('这批日志已全部导入过，无新增记录')
       setBoardBatchIds([]) // 看板显示全部已去重数据
-      setView('dashboard')
-      return
+      return { added: 0, skipped }
     }
     const batch: ImportBatch = {
       id: newBatchId(),
@@ -83,8 +81,8 @@ export default function App() {
     }
     setBatches(prev => [batch, ...prev])
     setBoardBatchIds([]) // 跨平台合并：默认看全部平台的合并视图（去重后）
-    if (skipped > 0) setToast(`新增 ${fresh.length} 条，已自动跳过 ${skipped} 条重复记录`)
     try { await saveBatch(batch) } catch { setToast('数据已载入，但保存到本机失败') }
+    return { added: fresh.length, skipped }
   }
 
   async function removeBatch(id: string) {

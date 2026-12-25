@@ -58,26 +58,26 @@ function unescapeJSON(s: string): any {
   try { return JSON.parse(JSON.parse('"' + s + '"')) } catch { return null }
 }
 
-/** 从 saman_frontend_*.log 提取每轮用量事件并换算成估算 token */
-export function parseDoubaoWorkLog(text: string): UsageRecord[] {
+/** 流式/逐行共用的豆包工作日志累加器（支持 >8MB 大日志文件） */
+export function createDoubaoWorkAccumulator() {
   const out: UsageRecord[] = []
   const seen = new Set<string>()
   let i = 0
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.includes('commerce_usage_data_v1')) continue
+  function push(line: string) {
+    if (!line.includes('commerce_usage_data_v1')) return
     const um = line.match(/commerce_usage_data_v1":"((?:\\.|[^"\\])*)"/)
-    if (!um) continue
-    if (seen.has(um[1])) continue // 同一属性多次推送去重
+    if (!um) return
+    if (seen.has(um[1])) return // 同一属性多次推送去重
     seen.add(um[1])
     const u = unescapeJSON(um[1])
-    if (!u) continue
+    if (!u) return
     const val = Number(u?.summary?.value)
-    if (!isFinite(val) || val <= 0) continue
+    if (!isFinite(val) || val <= 0) return
     const mm = line.match(/commerce_model_data_v1":"((?:\\.|[^"\\])*)"/)
     const md = mm ? unescapeJSON(mm[1]) : null
     const modelKey = md?.tracking_params?.model_keys?.[0] || ''
     const est = creditsToEstimatedTokens(val, modelKey)
-    if (!est) continue
+    if (!est) return
     const tm = line.match(/receivedAtMs":(\d+)/)
     const cm = line.match(/conv_id":"(\d+)"/)
     out.push({
@@ -95,5 +95,12 @@ export function parseDoubaoWorkLog(text: string): UsageRecord[] {
       source: 'bill',
     })
   }
-  return out
+  return { push, result: () => out }
+}
+
+/** 从 saman_frontend_*.log 提取每轮用量事件并换算成估算 token */
+export function parseDoubaoWorkLog(text: string): UsageRecord[] {
+  const acc = createDoubaoWorkAccumulator()
+  for (const line of text.split(/\r?\n/)) acc.push(line)
+  return acc.result()
 }
